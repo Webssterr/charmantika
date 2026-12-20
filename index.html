@@ -503,11 +503,16 @@ function finishTypewriter(fullText) {
   if (el) { el.textContent = fullText; el.dataset.done = "1"; }
 }
 
+const normChoice = (s) => String(s || "").toLowerCase().replace(/[^a-zа-яё0-9]+/gi, " ").trim();
+
 async function aiFillNode(mode = "continue") {
   const node = S.nodes.find(n => n.id === S.editNodeId);
   if (!node || !S.story) return;
   const incomingChoice = S.choices.find(c => c.to_node_id === node.id);
   const parentNode = incomingChoice ? S.nodes.find(n => n.id === incomingChoice.from_node_id) : null;
+  const existingChoices = S.choices.filter(c => c.from_node_id === node.id).map(c => c.label);
+  const recentNodes = S.history.filter(h => h.isChoice).slice(-6).map(h => h.nodeId);
+
   try {
     toast("ИИ продолжает ветку...");
     const data = await apiReq("/api/ai/fill", {
@@ -518,6 +523,8 @@ async function aiFillNode(mode = "continue") {
         parent_title: parentNode?.title || "",
         parent_summary: parentNode?.summary || (parentNode?.body_text || "").slice(0, 350),
         choice_label: incomingChoice?.label || "",
+        existing_choices: existingChoices,
+        recent_nodes: recentNodes,
         stats: S.stats, inventory: S.inventory.map(i => i.item_id),
       }),
     });
@@ -535,8 +542,11 @@ async function aiFillNode(mode = "continue") {
       }
     }
     if (Array.isArray(r.choices) && (mode === "branches" || !S.choices.some(c => c.from_node_id === node.id))) {
+      const seen = new Set(existingChoices.map(normChoice));
       for (const ch of r.choices) {
-        if (!ch?.label) continue;
+        const key = normChoice(ch?.label);
+        if (!key || seen.has(key)) continue;
+        seen.add(key);
         const targetId = "nd_" + Math.random().toString(36).slice(2, 10);
         S.nodes.push({ id: targetId, story_id: S.story.id, title: ch.next_title || ch.label.slice(0, 28), body_text: "", summary: "", state_changes_json: "{}", grant_items_json: "[]" });
         S.choices.push({ id: "ch_" + Math.random().toString(36).slice(2, 8), story_id: S.story.id, from_node_id: node.id, to_node_id: targetId, label: ch.label, consume_item: 0 });
