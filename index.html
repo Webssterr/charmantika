@@ -94,12 +94,14 @@
       border: 1px solid var(--accent-2); border-bottom: none;
       border-radius: 12px 12px 0 0; padding: 5px 14px; font-size: 13px; font-weight: 800; color: #fff;
     }
+    .vn-nameplate.is-thought { border-color: rgba(192, 132, 252, .55); color: var(--muted); }
     .vn-box {
       pointer-events: auto; background: rgba(24, 13, 38, .82); backdrop-filter: blur(10px);
       border: 1px solid var(--border); border-radius: 0 18px 18px 18px; padding: 14px 16px;
       box-shadow: 0 14px 32px rgba(0,0,0,.55);
     }
     .vn-text { font-size: 15px; line-height: 1.6; white-space: pre-line; min-height: 64px; }
+    .vn-text.is-thought { font-style: italic; color: #e2d4f7; }
     .vn-footer { margin-top: 10px; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 
     .catalog-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
@@ -240,7 +242,7 @@ const S = {
   tab: "home",
   stories: [], story: null, nodes: [], choices: [], assets: [],
   currentNodeId: null, editNodeId: null,
-  msgIndex: 0, history: [], // стек шагов для отката назад
+  msgIndex: 0, history: [],
   stats: { hp: 100, stamina: 100, karma: 0 },
   inventory: [], lastProvider: "",
   typeTimer: null, soundOn: localStorage.getItem("cts_sound") !== "0",
@@ -523,12 +525,14 @@ async function aiFillNode(mode = "continue") {
     S.lastProvider = data.provider || "";
     if (mode !== "branches") {
       if (Array.isArray(r.lines) && r.lines.length) {
-        node.body_text = r.lines.map(x => `[${x.speaker || "Персонаж"}] ${x.text || ""}`).join("\n\n");
+        node.body_text = r.lines.map(x => `[${x.speaker || "Рассказчик"}] ${x.text || ""}`).join("\n\n");
       } else if (r.body_text) {
         node.body_text = r.body_text;
       }
       if (r.summary) node.summary = r.summary;
-      if (!node.title || node.title === "Новая сцена") node.title = r.title || node.title;
+      if (!node.title || /^(новая сцена|начало|сцена)$/i.test(node.title.trim())) {
+        node.title = r.title || node.title;
+      }
     }
     if (Array.isArray(r.choices) && (mode === "branches" || !S.choices.some(c => c.from_node_id === node.id))) {
       for (const ch of r.choices) {
@@ -745,7 +749,7 @@ function render() {
       ${node ? `<div class="card">
         <div class="muted" style="margin-bottom:8px">${parentNode ? `Вход из: <strong>${parentNode.title}</strong>${incomingChoice?.label ? ` · «${incomingChoice.label}»` : ""}` : "Стартовая или несвязанная сцена"}</div>
         <input id="edTitle" value="${node.title}" style="margin-bottom:8px" />
-        <textarea id="edText" placeholder="[Имя] Короткая реплика\n\n[Другой] Следующая реплика">${node.body_text || ""}</textarea>
+        <textarea id="edText" placeholder="[Мысли] Внутренний монолог\n\n[Имя] Диалог персонажа">${node.body_text || ""}</textarea>
         <div class="row" style="margin-top:8px">
           <select id="edBg"><option value="">Фон (нет)</option>${bgs.map(a=>`<option value="${a.id}" ${node.bg_asset_id===a.id?"selected":""}>${a.tag}</option>`).join("")}</select>
           <label class="btn sec sm">📁 Фон<input type="file" accept="image/*" hidden onchange="uploadAsset('bg',this.files[0])"></label>
@@ -782,6 +786,7 @@ function render() {
     const lines = splitLines(node);
     if (S.msgIndex >= lines.length) S.msgIndex = lines.length - 1;
     const current = lines[S.msgIndex] || { speaker: node?.title || "Сцена", text: "" };
+    const isThought = /мысл/i.test(current.speaker || "");
     const isLastMsg = S.msgIndex >= lines.length - 1;
     const bgUrl = assetUrl(node?.bg_asset_id);
     const charUrl = assetUrl(node?.character_asset_id);
@@ -799,10 +804,10 @@ function render() {
       </div>
       ${charUrl ? `<div class="vn-sprite-wrap"><img class="vn-sprite" src="${charUrl}" /></div>` : ""}
       <div class="vn-dialog-wrap">
-        <div class="vn-nameplate">${current.speaker} · ${S.msgIndex + 1}/${lines.length}</div>
+        <div class="vn-nameplate ${isThought ? "is-thought" : ""}">${current.speaker} · ${S.msgIndex + 1}/${lines.length}</div>
         <div class="vn-box" onclick="event.stopPropagation()">
           <div class="bars">${renderBarsHTML()}</div>
-          <div id="sceneText" class="vn-text" onclick="advanceMessage()"></div>
+          <div id="sceneText" class="vn-text ${isThought ? "is-thought" : ""}" onclick="advanceMessage()"></div>
           ${isLastMsg ? `<div style="display:flex;flex-direction:column;gap:8px;margin-top:12px">${outs.map(c => {
             const locked = c.require_item_id && !S.inventory.some(i => i.item_id === c.require_item_id && i.qty > 0);
             return `<button class="choice-btn ${locked ? "locked" : ""}" onclick="chooseBranch('${c.id}')"><span>${c.label}</span><span class="tag">${locked ? "🔒 " + c.require_item_id : "→"}</span></button>`;
