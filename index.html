@@ -15,6 +15,7 @@
       --border: rgba(192, 132, 252, 0.24);
       --accent: #9333ea;
       --accent-2: #c084fc;
+      --rose: #db2777;
       --text: #f5eeff;
       --muted: #b9a2d6;
       --good: #22c55e;
@@ -29,19 +30,20 @@
     .app { display: flex; flex-direction: column; height: 100dvh; overflow: hidden; position: relative; }
     .topbar {
       flex: 0 0 auto; padding: calc(10px + env(safe-area-inset-top)) 14px 10px;
-      background: #11081b; border-bottom: 1px solid var(--border);
+      background: rgba(17, 8, 27, .92); border-bottom: 1px solid var(--border);
       display: flex; align-items: center; justify-content: space-between; gap: 8px; z-index: 30;
     }
     .brand { font-weight: 800; font-size: 18px; letter-spacing: .2px; color: var(--accent-2); }
     .pills { display: flex; gap: 6px; align-items: center; }
     .pill {
       background: var(--surface-2); border: 1px solid var(--border);
-      border-radius: 999px; padding: 5px 10px; font-size: 12px; font-weight: 700; color: var(--text);
+      border-radius: 999px; padding: 5px 10px; font-size: 12px; font-weight: 700; color: var(--text); cursor: pointer;
     }
     .scroll {
       flex: 1 1 auto; overflow-y: auto; -webkit-overflow-scrolling: touch;
       overscroll-behavior: contain; padding: 14px; position: relative; z-index: 2;
     }
+    .scroll.vn-mode { padding: 0; overflow: hidden; display: flex; flex-direction: column; justify-content: space-between; }
     .dock {
       flex: 0 0 auto; padding: 8px 10px calc(10px + env(safe-area-inset-bottom));
       background: #11081b; border-top: 1px solid var(--border);
@@ -49,7 +51,7 @@
     }
     .dock button {
       background: transparent; border: none; color: var(--muted);
-      padding: 9px 4px; border-radius: 12px; font-size: 11px; font-weight: 700;
+      padding: 9px 4px; border-radius: 12px; font-size: 11px; font-weight: 700; cursor: pointer;
       transition: transform .15s ease, background .2s ease, color .2s ease;
     }
     .dock button.active {
@@ -59,35 +61,88 @@
 
     .scene-bg {
       position: fixed; inset: 0; background-size: cover; background-position: center;
-      opacity: 0; transition: opacity .65s ease, transform 1.2s ease;
+      opacity: 0; transition: opacity .55s ease, transform 1.2s ease;
       transform: scale(1.04); pointer-events: none; z-index: 0;
     }
-    .scene-bg.on { opacity: .42; transform: scale(1); }
+    .scene-bg.on { opacity: .92; transform: scale(1); }
     .scene-vignette {
       position: fixed; inset: 0; pointer-events: none; z-index: 1;
-      background: linear-gradient(180deg, rgba(11,6,17,.35) 0%, rgba(11,6,17,.75) 55%, rgba(11,6,17,.96) 100%);
+      background: linear-gradient(180deg, rgba(11,6,17,.45) 0%, rgba(11,6,17,.18) 45%, rgba(11,6,17,.92) 100%);
     }
+
+    .vn-stage { position: relative; flex: 1 1 auto; width: 100%; height: 100%; overflow: hidden; cursor: pointer; }
+    .vn-hud {
+      position: relative; z-index: 5; padding: 12px 14px 0;
+      display: flex; justify-content: space-between; align-items: center; gap: 8px;
+    }
+    .vn-sprite-wrap {
+      position: absolute; left: 50%; bottom: 0; transform: translateX(-50%);
+      width: min(94vw, 520px); height: 78%; pointer-events: none; z-index: 2;
+      display: flex; align-items: flex-end; justify-content: center;
+    }
+    .vn-sprite {
+      max-height: 100%; max-width: 100%; object-fit: contain; object-position: bottom center;
+      filter: drop-shadow(0 0 18px rgba(192,132,252,.28)) drop-shadow(0 18px 34px rgba(0,0,0,.75));
+      animation: popIn .32s cubic-bezier(.2,.9,.3,1) both;
+    }
+    .vn-dialog-wrap {
+      position: relative; z-index: 6; padding: 0 12px calc(14px + env(safe-area-inset-bottom));
+      margin-top: auto; pointer-events: none;
+    }
+    .vn-nameplate {
+      display: inline-block; background: rgba(36, 19, 56, .95);
+      border: 1px solid var(--accent-2); border-bottom: none;
+      border-radius: 12px 12px 0 0; padding: 5px 14px; font-size: 13px; font-weight: 800; color: #fff;
+    }
+    .vn-box {
+      pointer-events: auto; background: rgba(24, 13, 38, .82); backdrop-filter: blur(10px);
+      border: 1px solid var(--border); border-radius: 0 18px 18px 18px; padding: 14px 16px;
+      box-shadow: 0 14px 32px rgba(0,0,0,.55);
+    }
+    .vn-text { font-size: 15px; line-height: 1.6; white-space: pre-line; min-height: 64px; }
+    .vn-footer { margin-top: 10px; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+
+    .catalog-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+    .poster-card {
+      position: relative; border-radius: 18px; overflow: hidden; min-height: 220px;
+      background: linear-gradient(160deg, #2d144d 0%, #11081b 100%); border: 1px solid var(--border);
+      display: flex; flex-direction: column; justify-content: flex-end; padding: 12px; cursor: pointer;
+    }
+    .poster-card img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+    .poster-card::after {
+      content: ""; position: absolute; inset: 0;
+      background: linear-gradient(180deg, rgba(11,6,17,.12) 0%, rgba(11,6,17,.92) 100%);
+    }
+    .poster-card > * { position: relative; z-index: 2; }
+    .badge-hit {
+      position: absolute; top: 10px; left: 10px; z-index: 3;
+      background: var(--accent); color: #fff; font-size: 11px; font-weight: 800;
+      padding: 3px 9px; border-radius: 99px;
+    }
+    .cta-pink {
+      background: linear-gradient(135deg, #db2777, #ec4899); color: #fff; border: none;
+      border-radius: 16px; padding: 12px 16px; font-weight: 800; font-size: 14px; cursor: pointer; width: 100%;
+    }
+    .cast-row { display: flex; gap: 10px; overflow-x: auto; padding-bottom: 4px; }
+    .cast-card {
+      flex: 0 0 132px; border-radius: 16px; overflow: hidden; border: 1px solid var(--border);
+      background: var(--surface-2); position: relative; min-height: 166px;
+      display: flex; flex-direction: column; justify-content: flex-end; padding: 10px;
+    }
+    .cast-card img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+    .cast-card::after {
+      content: ""; position: absolute; inset: 0;
+      background: linear-gradient(180deg, transparent 35%, rgba(11,6,17,.94) 100%);
+    }
+    .cast-card > * { position: relative; z-index: 2; }
 
     .card {
       background: rgba(24, 13, 38, .92); border: 1px solid var(--border);
       border-radius: 18px; padding: 14px; margin-bottom: 12px;
-      box-shadow: 0 10px 28px rgba(0, 0, 0, .35);
-      animation: fadeUp .26s ease both;
+      box-shadow: 0 10px 28px rgba(0, 0, 0, .35); animation: fadeUp .26s ease both;
     }
-    @keyframes fadeUp {
-      from { opacity: 0; transform: translateY(8px); }
-      to { opacity: 1; transform: translateY(0); }
-    }
-    .hero-card {
-      position: relative; overflow: hidden; min-height: 122px;
-      display: flex; flex-direction: column; justify-content: flex-end;
-      background: linear-gradient(135deg, #2d144d 0%, #140921 100%);
-    }
-    .hero-card img.cover {
-      position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: .45;
-    }
-    .hero-card > *:not(.cover) { position: relative; z-index: 1; }
-
+    @keyframes fadeUp { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+    @keyframes popIn { from { opacity: 0; transform: translateY(14px) scale(.97); } to { opacity: 1; transform: translateY(0) scale(1); } }
     .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
     input, textarea, select {
       width: 100%; background: #10071a; color: var(--text);
@@ -97,45 +152,26 @@
     .btn {
       background: linear-gradient(135deg, #7e22ce, #9333ea); color: #fff; border: none;
       border-radius: 12px; padding: 10px 14px; font-weight: 700; font-size: 13px; cursor: pointer;
-      transition: transform .12s ease, filter .15s ease;
     }
-    .btn:active { transform: scale(.97); }
     .btn.sec { background: var(--surface-2); border: 1px solid var(--border); color: var(--text); }
     .btn.danger { background: rgba(239, 68, 68, .18); border: 1px solid rgba(239, 68, 68, .55); color: #fecaca; }
     .btn.sm { padding: 7px 11px; font-size: 12px; }
-
-    .stage { display: flex; align-items: flex-end; gap: 12px; margin-bottom: 12px; }
-    .portrait {
-      width: 104px; height: 104px; border-radius: 18px; object-fit: cover; flex: 0 0 auto;
-      border: 2px solid var(--accent-2); background: var(--surface-2);
-      animation: popIn .32s cubic-bezier(.2,.9,.3,1) both;
-    }
-    @keyframes popIn {
-      from { opacity: 0; transform: translateY(10px) scale(.96); }
-      to { opacity: 1; transform: translateY(0) scale(1); }
-    }
-    .bars { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 12px; }
-    .bar { background: #12081d; border: 1px solid var(--border); border-radius: 12px; padding: 7px 9px; }
-    .bar-track { height: 5px; background: #2c1942; border-radius: 99px; overflow: hidden; margin-top: 5px; }
-    .bar-fill { height: 100%; background: linear-gradient(90deg, #9333ea, #e879f9); transition: width .35s ease; }
-
+    .bars { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 10px; }
+    .bar { background: rgba(18, 8, 29, .9); border: 1px solid var(--border); border-radius: 12px; padding: 6px 8px; }
+    .bar-track { height: 5px; background: #2c1942; border-radius: 99px; overflow: hidden; margin-top: 4px; }
+    .bar-fill { height: 100%; background: linear-gradient(90deg, #9333ea, #ec4899); transition: width .35s ease; }
     .choice-btn {
       width: 100%; text-align: left; display: flex; justify-content: space-between; align-items: center;
-      background: rgba(36, 19, 56, .95); border: 1px solid var(--border); border-radius: 14px;
-      padding: 12px 14px; color: var(--text); font-weight: 600; font-size: 14px; cursor: pointer;
+      background: rgba(36, 19, 56, .96); border: 1px solid var(--accent-2); border-radius: 14px;
+      padding: 12px 14px; color: var(--text); font-weight: 700; font-size: 14px; cursor: pointer;
     }
     .choice-btn.locked { opacity: .5; border-style: dashed; }
-
-    .graph-box {
-      background: #10071a; border: 1px solid var(--border); border-radius: 16px;
-      padding: 8px; margin-bottom: 12px; overflow-x: auto;
-    }
+    .graph-box { background: #10071a; border: 1px solid var(--border); border-radius: 16px; padding: 8px; margin-bottom: 12px; overflow-x: auto; }
     .graph-node { cursor: pointer; }
     .graph-node rect { fill: #241338; stroke: #a855f7; stroke-width: 1.5; rx: 8; }
     .graph-node.active rect { fill: #6b21a8; stroke: #f5eeff; }
     .graph-node.dead rect { stroke: #ef4444; stroke-dasharray: 4 2; }
     .graph-node text { fill: #f5eeff; font-size: 11px; font-weight: 700; }
-
     .toasts {
       position: fixed; top: calc(64px + env(safe-area-inset-top)); left: 14px; right: 14px;
       display: flex; flex-direction: column; gap: 6px; z-index: 50; pointer-events: none;
@@ -143,20 +179,15 @@
     .toast {
       background: #281042; border: 1px solid var(--accent-2); color: #fff;
       padding: 9px 13px; border-radius: 14px; font-size: 13px; font-weight: 700;
-      box-shadow: 0 10px 24px rgba(0,0,0,.45); animation: toastIn .25s ease both;
     }
     .toast.good { border-color: var(--good); }
     .toast.bad { border-color: var(--bad); }
-    @keyframes toastIn {
-      from { opacity: 0; transform: translateY(-10px); }
-      to { opacity: 1; transform: translateY(0); }
-    }
     .drawer {
       position: fixed; left: 0; right: 0; bottom: calc(60px + env(safe-area-inset-bottom));
       max-height: 62dvh; overflow-y: auto; background: #140a20;
       border-top: 1px solid var(--accent-2); padding: 14px; z-index: 40; display: none;
     }
-    .drawer.open { display: block; animation: fadeUp .2s ease both; }
+    .drawer.open { display: block; }
     .muted { color: var(--muted); font-size: 12px; }
     .tag { font-size: 11px; padding: 2px 8px; border-radius: 99px; background: var(--surface-2); color: var(--accent-2); }
   </style>
@@ -168,7 +199,7 @@
   <div id="toasts" class="toasts"></div>
 
   <header class="topbar">
-    <div class="brand">Charmy Twine</div>
+    <div class="brand">Чармантика · Twine</div>
     <div class="pills">
       <span class="pill" id="creditsPill">✨ 100</span>
       <button class="pill" onclick="toggleBag()">🎒 <span id="bagCount">0</span></button>
@@ -209,6 +240,7 @@ const S = {
   tab: "home",
   stories: [], story: null, nodes: [], choices: [], assets: [],
   currentNodeId: null, editNodeId: null,
+  msgIndex: 0, history: [], // стек шагов для отката назад
   stats: { hp: 100, stamina: 100, karma: 0 },
   inventory: [], lastProvider: "",
   typeTimer: null, soundOn: localStorage.getItem("cts_sound") !== "0",
@@ -263,10 +295,65 @@ function setTab(tab) {
   blip(640);
   S.tab = tab;
   document.querySelectorAll(".dock button").forEach(b => b.classList.toggle("active", b.id === "tab-" + tab));
+  document.getElementById("view").classList.toggle("vn-mode", tab === "play");
   render();
 }
 
 const assetUrl = (id) => S.assets.find(a => a.id === id)?.url || "";
+const assetMeta = (id) => S.assets.find(a => a.id === id) || null;
+
+function splitLines(node) {
+  const raw = String(node?.body_text || "").trim();
+  if (!raw) return [{ speaker: node?.title || "Рассказчик", text: "Пустая сцена." }];
+  const chunks = raw.includes("|||") ? raw.split("|||") : raw.split(/\n{2,}/);
+  return chunks.map(c => c.trim()).filter(Boolean).map(part => {
+    const m = part.match(/^\[([^\]]+)\]\s*([\s\S]*)$/);
+    if (m) return { speaker: m[1].trim(), text: m[2].trim() };
+    const charName = assetMeta(node?.character_asset_id)?.tag;
+    return { speaker: charName || node?.title || "Рассказчик", text: part };
+  });
+}
+
+function saveHistoryLocal() {
+  if (!S.story) return;
+  try { localStorage.setItem(`cts_hist_${S.story.id}`, JSON.stringify(S.history.slice(-40))); } catch {}
+}
+
+function loadHistoryLocal(storyId) {
+  try { S.history = JSON.parse(localStorage.getItem(`cts_hist_${storyId}`) || "[]"); } catch { S.history = []; }
+}
+
+function pushSnapshot(isChoice = false) {
+  S.history.push({
+    nodeId: S.currentNodeId,
+    msgIndex: S.msgIndex,
+    stats: { ...S.stats },
+    inventory: S.inventory.map(i => ({ ...i })),
+    isChoice,
+  });
+  saveHistoryLocal();
+}
+
+function stepBack(toLastChoice = false) {
+  if (!S.history.length) return toast("Шаг назад недоступен", "bad");
+  let snap = null;
+  if (toLastChoice) {
+    for (let i = S.history.length - 1; i >= 0; i--) {
+      if (S.history[i].isChoice) { snap = S.history[i]; S.history.splice(i); break; }
+    }
+  }
+  if (!snap) snap = S.history.pop();
+  if (!snap) return;
+  S.currentNodeId = snap.nodeId;
+  S.msgIndex = snap.msgIndex || 0;
+  S.stats = { ...snap.stats };
+  S.inventory = (snap.inventory || []).map(i => ({ ...i }));
+  saveHistoryLocal();
+  updatePills();
+  blip(420);
+  toast(toLastChoice ? "Откат к развилке" : "Шаг назад", "good");
+  render();
+}
 
 function renderBarsHTML() {
   const hp = Math.max(0, Math.min(100, S.stats.hp ?? 100));
@@ -302,6 +389,7 @@ async function useItem(itemId) {
   const item = catalog.find(c => c.id === itemId);
   const inv = S.inventory.find(i => i.item_id === itemId);
   if (!item || !inv || inv.qty <= 0) return;
+  pushSnapshot(false);
   for (const [k, v] of Object.entries(item.effect || {})) {
     S.stats[k] = Math.max(0, Math.min(100, (S.stats[k] ?? 0) + v));
   }
@@ -318,6 +406,8 @@ async function loadStoryGraph(storyId) {
   const data = await apiReq(`/api/stories/${storyId}/graph`);
   S.story = data.story; S.nodes = data.nodes; S.choices = data.choices; S.assets = data.assets;
   S.editNodeId = S.nodes[0]?.id || null;
+  S.msgIndex = 0;
+  loadHistoryLocal(storyId);
   const saved = await apiReq(`/api/play/load?story_id=${storyId}`);
   if (saved.state) {
     S.currentNodeId = saved.state.current_node_id || data.story.start_node_id;
@@ -331,17 +421,42 @@ async function loadStoryGraph(storyId) {
   updatePills();
 }
 
+function advanceMessage() {
+  const node = S.nodes.find(n => n.id === S.currentNodeId) || S.nodes[0];
+  if (!node) return;
+  const lines = splitLines(node);
+  const currentLine = lines[S.msgIndex]?.text || "";
+  const el = document.getElementById("sceneText");
+  if (el && el.dataset.done !== "1") {
+    finishTypewriter(currentLine);
+    return;
+  }
+  if (S.msgIndex < lines.length - 1) {
+    pushSnapshot(false);
+    S.msgIndex += 1;
+    blip(540);
+    render();
+  }
+}
+
 async function chooseBranch(choiceId) {
   const ch = S.choices.find(c => c.id === choiceId);
   if (!ch) return;
   if (ch.require_item_id) {
     const has = S.inventory.find(i => i.item_id === ch.require_item_id && i.qty > 0);
     if (!has) return toast("Нужен предмет для этой ветки", "bad");
-    if (ch.consume_item) { has.qty -= 1; S.inventory = S.inventory.filter(i => i.qty > 0); }
   }
   if (!ch.to_node_id) return toast("Ветка ещё не связана со сценой", "bad");
+
+  pushSnapshot(true);
+  if (ch.require_item_id && ch.consume_item) {
+    const has = S.inventory.find(i => i.item_id === ch.require_item_id && i.qty > 0);
+    if (has) { has.qty -= 1; S.inventory = S.inventory.filter(i => i.qty > 0); }
+  }
   blip(580);
   S.currentNodeId = ch.to_node_id;
+  S.msgIndex = 0;
+
   const node = S.nodes.find(n => n.id === S.currentNodeId);
   if (node) {
     const changes = JSON.parse(node.state_changes_json || "{}");
@@ -368,85 +483,62 @@ function startTypewriter(fullText) {
   const el = document.getElementById("sceneText");
   if (!el) return;
   let i = 0;
+  el.dataset.done = "0";
   el.textContent = "";
   S.typeTimer = setInterval(() => {
     i += 3;
     el.textContent = fullText.slice(0, i);
-    if (i >= fullText.length) clearInterval(S.typeTimer);
+    if (i >= fullText.length) {
+      clearInterval(S.typeTimer);
+      el.dataset.done = "1";
+    }
   }, 16);
 }
 
 function finishTypewriter(fullText) {
   clearInterval(S.typeTimer);
   const el = document.getElementById("sceneText");
-  if (el) el.textContent = fullText;
+  if (el) { el.textContent = fullText; el.dataset.done = "1"; }
 }
 
 async function aiFillNode(mode = "continue") {
   const node = S.nodes.find(n => n.id === S.editNodeId);
   if (!node || !S.story) return;
-
   const incomingChoice = S.choices.find(c => c.to_node_id === node.id);
-  const parentNode = incomingChoice
-    ? S.nodes.find(n => n.id === incomingChoice.from_node_id)
-    : null;
-
+  const parentNode = incomingChoice ? S.nodes.find(n => n.id === incomingChoice.from_node_id) : null;
   try {
     toast("ИИ продолжает ветку...");
     const data = await apiReq("/api/ai/fill", {
       method: "POST",
       body: JSON.stringify({
-        story_id: S.story.id,
-        node_id: node.id,
-        mode,
-        current_title: node.title,
-        current_text: node.body_text || "",
+        story_id: S.story.id, node_id: node.id, mode,
+        current_title: node.title, current_text: node.body_text || "",
         parent_title: parentNode?.title || "",
         parent_summary: parentNode?.summary || (parentNode?.body_text || "").slice(0, 350),
         choice_label: incomingChoice?.label || "",
-        stats: S.stats,
-        inventory: S.inventory.map(i => i.item_id),
+        stats: S.stats, inventory: S.inventory.map(i => i.item_id),
       }),
     });
-
     const r = data.result || {};
     S.lastProvider = data.provider || "";
-
     if (mode !== "branches") {
-      if (r.body_text) node.body_text = r.body_text;
-      if (r.summary) node.summary = r.summary;
-      if (!node.title || node.title === "Новая сцена") {
-        node.title = r.title || node.title;
+      if (Array.isArray(r.lines) && r.lines.length) {
+        node.body_text = r.lines.map(x => `[${x.speaker || "Персонаж"}] ${x.text || ""}`).join("\n\n");
+      } else if (r.body_text) {
+        node.body_text = r.body_text;
       }
+      if (r.summary) node.summary = r.summary;
+      if (!node.title || node.title === "Новая сцена") node.title = r.title || node.title;
     }
-
     if (Array.isArray(r.choices) && (mode === "branches" || !S.choices.some(c => c.from_node_id === node.id))) {
       for (const ch of r.choices) {
         if (!ch?.label) continue;
         const targetId = "nd_" + Math.random().toString(36).slice(2, 10);
-        S.nodes.push({
-          id: targetId,
-          story_id: S.story.id,
-          title: ch.next_title || ch.label.slice(0, 28),
-          body_text: "",
-          summary: "",
-          state_changes_json: "{}",
-          grant_items_json: "[]",
-        });
-        S.choices.push({
-          id: "ch_" + Math.random().toString(36).slice(2, 8),
-          story_id: S.story.id,
-          from_node_id: node.id,
-          to_node_id: targetId,
-          label: ch.label,
-          consume_item: 0,
-        });
+        S.nodes.push({ id: targetId, story_id: S.story.id, title: ch.next_title || ch.label.slice(0, 28), body_text: "", summary: "", state_changes_json: "{}", grant_items_json: "[]" });
+        S.choices.push({ id: "ch_" + Math.random().toString(36).slice(2, 8), story_id: S.story.id, from_node_id: node.id, to_node_id: targetId, label: ch.label, consume_item: 0 });
       }
     }
-
-    if (S.user && S.user.role !== "admin") {
-      S.user.ai_credits = Math.max(0, (S.user.ai_credits || 1) - 1);
-    }
+    if (S.user && S.user.role !== "admin") S.user.ai_credits = Math.max(0, (S.user.ai_credits || 1) - 1);
     updatePills(); render();
     toast(`Готово (${S.lastProvider || "AI"})`, "good");
   } catch (e) { toast(e.message, "bad"); }
@@ -459,23 +551,20 @@ async function scaffoldStory(storyId) {
   if (premise === null) return;
   try {
     toast("Собираю каркас...");
-    const res = await apiReq("/api/stories/scaffold", {
-      method: "POST",
-      body: JSON.stringify({ story_id: st.id, premise, count: 6 }),
-    });
-    await loadStoryGraph(st.id);
-    setTab("editor");
+    const res = await apiReq("/api/stories/scaffold", { method: "POST", body: JSON.stringify({ story_id: st.id, premise, count: 6 }) });
+    await loadStoryGraph(st.id); setTab("editor");
     toast(`Создано сцен: ${res.created} (${res.provider || "AI"})`, "good");
   } catch (e) { toast(e.message, "bad"); }
 }
 
 async function uploadAsset(kind, file) {
   if (!file || !S.story) return;
+  const tag = (prompt("Имя персонажа или тег (например: Мэри, Офис):", kind) || kind).trim();
   try {
     const fd = new FormData();
-    fd.append("file", file); fd.append("story_id", S.story.id); fd.append("kind", kind);
+    fd.append("file", file); fd.append("story_id", S.story.id); fd.append("kind", kind); fd.append("tag", tag);
     const res = await apiReq("/api/assets/upload", { method: "POST", body: fd });
-    S.assets.unshift({ id: res.id, kind, tag: kind, emotion: "neutral", url: res.url });
+    S.assets.unshift({ id: res.id, kind, tag, emotion: "neutral", url: res.url });
     toast("Картинка загружена", "good"); render();
   } catch (e) { toast(e.message, "bad"); }
 }
@@ -486,10 +575,7 @@ async function deleteAsset(assetId) {
   try {
     await apiReq(`/api/assets/${assetId}`, { method: "DELETE" });
     S.assets = S.assets.filter(a => a.id !== assetId);
-    S.nodes.forEach(n => {
-      if (n.bg_asset_id === assetId) n.bg_asset_id = null;
-      if (n.character_asset_id === assetId) n.character_asset_id = null;
-    });
+    S.nodes.forEach(n => { if (n.bg_asset_id === assetId) n.bg_asset_id = null; if (n.character_asset_id === assetId) n.character_asset_id = null; });
     render(); toast("Картинка удалена", "good");
   } catch (e) { toast(e.message, "bad"); }
 }
@@ -549,9 +635,7 @@ async function deleteStory(storyId) {
   try {
     await apiReq(`/api/stories/${storyId}`, { method: "DELETE" });
     S.stories = S.stories.filter(s => s.id !== storyId);
-    if (S.story?.id === storyId) {
-      S.story = null; S.nodes = []; S.choices = []; S.assets = []; S.currentNodeId = null; S.editNodeId = null;
-    }
+    if (S.story?.id === storyId) { S.story = null; S.nodes = []; S.choices = []; S.assets = []; S.currentNodeId = null; S.editNodeId = null; }
     render(); toast("Новелла удалена", "good");
   } catch (e) { toast(e.message, "bad"); }
 }
@@ -562,40 +646,26 @@ async function resetPlaySave() {
   try {
     await apiReq("/api/play/reset", { method: "POST", body: JSON.stringify({ story_id: S.story.id }) });
     S.currentNodeId = S.story.start_node_id || S.nodes[0]?.id || null;
-    S.stats = { hp: 100, stamina: 100, karma: 0 };
-    S.inventory = [];
+    S.msgIndex = 0; S.history = []; saveHistoryLocal();
+    S.stats = { hp: 100, stamina: 100, karma: 0 }; S.inventory = [];
     updatePills(); render(); toast("Прогресс сброшен", "good");
   } catch (e) { toast(e.message, "bad"); }
 }
 
 function renderGraphSVG() {
   if (!S.nodes.length) return "";
-  const cols = 3, w = 132, h = 42, gapX = 22, gapY = 26;
-  const pos = {};
-  S.nodes.forEach((n, idx) => {
-    pos[n.id] = { x: 14 + (idx % cols) * (w + gapX), y: 14 + Math.floor(idx / cols) * (h + gapY) };
-  });
-  const svgW = 14 + cols * (w + gapX);
-  const svgH = 14 + Math.ceil(S.nodes.length / cols) * (h + gapY);
-
-  const lines = S.choices
-    .filter(c => pos[c.from_node_id] && pos[c.to_node_id])
-    .map(c => {
-      const a = pos[c.from_node_id], b = pos[c.to_node_id];
-      return `<line x1="${a.x + w/2}" y1="${a.y + h}" x2="${b.x + w/2}" y2="${b.y}" stroke="rgba(192,132,252,.55)" stroke-width="1.5" />`;
-    }).join("");
-
-  const rects = S.nodes.map(n => {
-    const p = pos[n.id];
-    const outCount = S.choices.filter(c => c.from_node_id === n.id).length;
-    const cls = ["graph-node", n.id === S.editNodeId ? "active" : "", outCount === 0 ? "dead" : ""].join(" ");
-    const label = (n.title || "Сцена").slice(0, 14);
-    return `<g class="${cls}" onclick="S.editNodeId='${n.id}';render()">
-      <rect x="${p.x}" y="${p.y}" width="${w}" height="${h}" />
-      <text x="${p.x + 10}" y="${p.y + 25}">${label}</text>
-    </g>`;
+  const cols = 3, w = 132, h = 42, gapX = 22, gapY = 26, pos = {};
+  S.nodes.forEach((n, idx) => { pos[n.id] = { x: 14 + (idx % cols) * (w + gapX), y: 14 + Math.floor(idx / cols) * (h + gapY) }; });
+  const svgW = 14 + cols * (w + gapX), svgH = 14 + Math.ceil(S.nodes.length / cols) * (h + gapY);
+  const lines = S.choices.filter(c => pos[c.from_node_id] && pos[c.to_node_id]).map(c => {
+    const a = pos[c.from_node_id], b = pos[c.to_node_id];
+    return `<line x1="${a.x + w/2}" y1="${a.y + h}" x2="${b.x + w/2}" y2="${b.y}" stroke="rgba(192,132,252,.55)" stroke-width="1.5" />`;
   }).join("");
-
+  const rects = S.nodes.map(n => {
+    const p = pos[n.id], outCount = S.choices.filter(c => c.from_node_id === n.id).length;
+    const cls = ["graph-node", n.id === S.editNodeId ? "active" : "", outCount === 0 ? "dead" : ""].join(" ");
+    return `<g class="${cls}" onclick="S.editNodeId='${n.id}';render()"><rect x="${p.x}" y="${p.y}" width="${w}" height="${h}" /><text x="${p.x + 10}" y="${p.y + 25}">${(n.title || "Сцена").slice(0, 14)}</text></g>`;
+  }).join("");
   return `<div class="graph-box"><svg width="${svgW}" height="${svgH}">${lines}${rects}</svg></div>`;
 }
 
@@ -604,6 +674,7 @@ function render() {
   const view = document.getElementById("view");
   const bgEl = document.getElementById("sceneBg");
   bgEl.classList.remove("on");
+  view.classList.toggle("vn-mode", S.tab === "play");
 
   if (S.tab === "auth") {
     view.innerHTML = `<div class="card">
@@ -625,23 +696,36 @@ function render() {
   }
 
   if (S.tab === "home") {
+    const resumeBlock = S.story ? `<div class="card" style="border-color:var(--rose)">
+      <div class="muted" style="color:#f472b6;font-weight:800">ТЫ ОСТАНОВИЛСЯ ЗДЕСЬ</div>
+      <strong style="font-size:17px">${S.story.title}</strong>
+      <div class="muted" style="margin:4px 0 10px">Сцен: ${S.nodes.length} · Шагов в истории: ${S.history.length}</div>
+      <button class="cta-pink" onclick="setTab('play')">▶ Продолжить чтение</button>
+    </div>` : "";
+
+    const castBlock = S.assets.filter(a => a.kind === "character").length ? `<div class="card">
+      <div style="font-weight:800;margin-bottom:8px">Персонажи проекта</div>
+      <div class="cast-row">${S.assets.filter(a => a.kind === "character").map(c => `
+        <div class="cast-card"><img src="${c.url}" /><strong>${c.tag || "Персонаж"}</strong><span class="muted">${c.emotion || "спрайт"}</span></div>
+      `).join("")}</div>
+    </div>` : "";
+
     view.innerHTML = `<div class="card row" style="justify-content:space-between">
-      <div><strong>${S.user ? "Добрый вечер, " + S.user.username : "Войди в аккаунт"}</strong><div class="muted">Сюжетные новеллы · ветки · рюкзак без ИИ</div></div>
+      <div><strong>Истории</strong><div class="muted">Каталог · ветки · рюкзак без ИИ</div></div>
       <button class="btn sm" onclick="createStory()">+ Новелла</button>
-    </div>` + (S.stories.map(st => {
+    </div>${resumeBlock}<div class="catalog-grid">${S.stories.map(st => {
       const cover = S.assets.find(a => a.story_id === st.id && a.kind === "bg")?.url || "";
-      return `<div class="card hero-card">
-        ${cover ? `<img class="cover" src="${cover}" />` : ""}
-        <div class="row" style="margin-bottom:6px"><span class="tag">${st.genre || "Сюжет"}</span>${st.has_inventory ? `<span class="tag">🎒 Рюкзак</span>` : ""}</div>
-        <strong style="font-size:17px">${st.title}</strong>
-        <div class="row" style="margin-top:10px">
-          <button class="btn sm" onclick="openStory('${st.id}','play')">Играть</button>
-          <button class="btn sec sm" onclick="openStory('${st.id}','editor')">Редактор</button>
-          <button class="btn sec sm" onclick="scaffoldStory('${st.id}')">✨ Каркас</button>
+      return `<div class="poster-card" onclick="openStory('${st.id}','play')">
+        <span class="badge-hit">${st.genre || "Сюжет"}</span>
+        ${cover ? `<img src="${cover}" />` : ""}
+        <strong style="font-size:15px;line-height:1.25">${st.title}</strong>
+        <div class="row" style="margin-top:8px" onclick="event.stopPropagation()">
+          <button class="btn sec sm" onclick="openStory('${st.id}','editor')">Ред.</button>
+          <button class="btn sec sm" onclick="scaffoldStory('${st.id}')">✨</button>
           <button class="btn danger sm" onclick="deleteStory('${st.id}')">🗑</button>
         </div>
       </div>`;
-    }).join("") || `<div class="card muted">Историй пока нет — нажми «+ Новелла».</div>`);
+    }).join("")}</div>${!S.stories.length ? `<div class="card muted" style="margin-top:10px">Историй пока нет — нажми «+ Новелла».</div>` : ""}${castBlock}`;
     return;
   }
 
@@ -650,22 +734,18 @@ function render() {
     const node = S.nodes.find(n => n.id === S.editNodeId) || S.nodes[0];
     const incomingChoice = S.choices.find(c => c.to_node_id === node?.id);
     const parentNode = incomingChoice ? S.nodes.find(n => n.id === incomingChoice.from_node_id) : null;
-    const bgs = S.assets.filter(a => a.kind === "bg");
-    const chars = S.assets.filter(a => a.kind === "character");
+    const bgs = S.assets.filter(a => a.kind === "bg"), chars = S.assets.filter(a => a.kind === "character");
     const outs = S.choices.filter(c => c.from_node_id === node?.id);
-    view.innerHTML = `
-      ${renderGraphSVG()}
+    view.innerHTML = `${renderGraphSVG()}
       <div class="row" style="margin-bottom:8px">
-        <select onchange="S.editNodeId=this.value;render()">
-          ${S.nodes.map(n => `<option value="${n.id}" ${n.id===node?.id?"selected":""}>${n.title}</option>`).join("")}
-        </select>
+        <select onchange="S.editNodeId=this.value;render()">${S.nodes.map(n => `<option value="${n.id}" ${n.id===node?.id?"selected":""}>${n.title}</option>`).join("")}</select>
         <button class="btn sec sm" onclick="addNode()">+ Сцена</button>
         <button class="btn danger sm" onclick="deleteNode('${node?.id}')">🗑 Сцена</button>
       </div>
       ${node ? `<div class="card">
-        ${parentNode ? `<div class="muted" style="margin-bottom:8px">Вход из: <strong>${parentNode.title}</strong>${incomingChoice?.label ? ` · выбор «${incomingChoice.label}»` : ""}</div>` : `<div class="muted" style="margin-bottom:8px">Стартовая или несвязанная сцена</div>`}
+        <div class="muted" style="margin-bottom:8px">${parentNode ? `Вход из: <strong>${parentNode.title}</strong>${incomingChoice?.label ? ` · «${incomingChoice.label}»` : ""}` : "Стартовая или несвязанная сцена"}</div>
         <input id="edTitle" value="${node.title}" style="margin-bottom:8px" />
-        <textarea id="edText" placeholder="Текст сцены...">${node.body_text || ""}</textarea>
+        <textarea id="edText" placeholder="[Имя] Короткая реплика\n\n[Другой] Следующая реплика">${node.body_text || ""}</textarea>
         <div class="row" style="margin-top:8px">
           <select id="edBg"><option value="">Фон (нет)</option>${bgs.map(a=>`<option value="${a.id}" ${node.bg_asset_id===a.id?"selected":""}>${a.tag}</option>`).join("")}</select>
           <label class="btn sec sm">📁 Фон<input type="file" accept="image/*" hidden onchange="uploadAsset('bg',this.files[0])"></label>
@@ -681,7 +761,7 @@ function render() {
           <button class="btn sec sm" onclick="aiFillNode('expand')">✨ Дополнить</button>
           <button class="btn sec sm" onclick="aiFillNode('branches')">✨ Ветки</button>
           <button class="btn sm" onclick="saveNode()">Сохранить</button>
-          <button class="btn sec sm" onclick="S.currentNodeId='${node.id}';setTab('play')">▶ Тест</button>
+          <button class="btn sec sm" onclick="S.currentNodeId='${node.id}';S.msgIndex=0;setTab('play')">▶ Тест</button>
         </div>
         ${S.lastProvider ? `<div class="muted" style="margin-top:6px">Провайдер: ${S.lastProvider} · Узлов: ${S.nodes.length}</div>` : ""}
       </div>
@@ -689,11 +769,9 @@ function render() {
         <div class="row" style="justify-content:space-between;margin-bottom:8px"><strong>Развилки</strong><button class="btn sec sm" onclick="addChoice()">+ Выбор</button></div>
         ${outs.map(c => `<div class="row" style="margin-bottom:6px">
           <input value="${c.label}" oninput="c.label=this.value" style="flex:1" />
-          <select onchange="c.to_node_id=this.value" style="width:128px">
-            ${S.nodes.map(n => `<option value="${n.id}" ${c.to_node_id===n.id?"selected":""}>→ ${n.title}</option>`).join("")}
-          </select>
+          <select onchange="c.to_node_id=this.value" style="width:128px">${S.nodes.map(n => `<option value="${n.id}" ${c.to_node_id===n.id?"selected":""}>→ ${n.title}</option>`).join("")}</select>
           <button class="btn danger sm" onclick="deleteChoice('${c.id}')">✕</button>
-        </div>`).join("") || `<div class="muted">Пока нет выборов — добавь вручную или через «✨ Ветки».</div>`}
+        </div>`).join("") || `<div class="muted">Пока нет выборов.</div>`}
       </div>` : ""}`;
     return;
   }
@@ -701,33 +779,39 @@ function render() {
   if (S.tab === "play") {
     if (!S.story) return (view.innerHTML = `<div class="card">Выбери новеллу на Главной</div>`);
     const node = S.nodes.find(n => n.id === S.currentNodeId) || S.nodes[0];
+    const lines = splitLines(node);
+    if (S.msgIndex >= lines.length) S.msgIndex = lines.length - 1;
+    const current = lines[S.msgIndex] || { speaker: node?.title || "Сцена", text: "" };
+    const isLastMsg = S.msgIndex >= lines.length - 1;
     const bgUrl = assetUrl(node?.bg_asset_id);
     const charUrl = assetUrl(node?.character_asset_id);
     if (bgUrl) { bgEl.style.backgroundImage = `url('${bgUrl}')`; bgEl.classList.add("on"); }
     const outs = S.choices.filter(c => c.from_node_id === node?.id);
-    const bodyText = node?.body_text || "Пустая сцена.";
-    view.innerHTML = `
-      <div class="bars">${renderBarsHTML()}</div>
-      <div class="card" onclick="finishTypewriter(${JSON.stringify(bodyText)})">
-        <div class="stage" style="justify-content:space-between;align-items:flex-start">
-          <div class="row" style="gap:12px;align-items:flex-end">
-            ${charUrl ? `<img class="portrait" src="${charUrl}" />` : ""}
-            <div><span class="tag">${S.story.title}</span><h3 style="margin:6px 0 0">${node?.title || "Сцена"}</h3></div>
-          </div>
-          <button class="btn sec sm" onclick="event.stopPropagation();resetPlaySave()">↺ Сброс</button>
+
+    view.innerHTML = `<div class="vn-stage" onclick="advanceMessage()">
+      <div class="vn-hud" onclick="event.stopPropagation()">
+        <button class="pill" onclick="setTab('home')">‹ Выйти</button>
+        <div class="row" style="gap:6px">
+          <button class="pill" onclick="stepBack(false)">↩ Шаг</button>
+          <button class="pill" onclick="stepBack(true)">⏪ К выбору</button>
+          <button class="pill" onclick="resetPlaySave()">↺</button>
         </div>
-        <div id="sceneText" style="white-space:pre-line;line-height:1.6;margin-bottom:14px"></div>
-        <div style="display:flex;flex-direction:column;gap:8px" onclick="event.stopPropagation()">
-          ${outs.map(c => {
+      </div>
+      ${charUrl ? `<div class="vn-sprite-wrap"><img class="vn-sprite" src="${charUrl}" /></div>` : ""}
+      <div class="vn-dialog-wrap">
+        <div class="vn-nameplate">${current.speaker} · ${S.msgIndex + 1}/${lines.length}</div>
+        <div class="vn-box" onclick="event.stopPropagation()">
+          <div class="bars">${renderBarsHTML()}</div>
+          <div id="sceneText" class="vn-text" onclick="advanceMessage()"></div>
+          ${isLastMsg ? `<div style="display:flex;flex-direction:column;gap:8px;margin-top:12px">${outs.map(c => {
             const locked = c.require_item_id && !S.inventory.some(i => i.item_id === c.require_item_id && i.qty > 0);
-            return `<button class="choice-btn ${locked ? "locked" : ""}" onclick="chooseBranch('${c.id}')">
-              <span>${c.label}</span>
-              <span class="tag">${locked ? "🔒 " + c.require_item_id : "→"}</span>
-            </button>`;
-          }).join("") || `<div class="muted">Конец ветки. Открой Редактор, чтобы дописать продолжение.</div>`}
+            return `<button class="choice-btn ${locked ? "locked" : ""}" onclick="chooseBranch('${c.id}')"><span>${c.label}</span><span class="tag">${locked ? "🔒 " + c.require_item_id : "→"}</span></button>`;
+          }).join("") || `<div class="muted">Конец ветки. Нажми «↩ Шаг» или «⏪ К выбору», чтобы вернуться.</div>`}</div>`
+          : `<div class="vn-footer"><span class="muted">Тапни по экрану для продолжения</span><button class="btn sm" onclick="advanceMessage()">Далее ›</button></div>`}
         </div>
-      </div>`;
-    startTypewriter(bodyText);
+      </div>
+    </div>`;
+    startTypewriter(current.text);
   }
 }
 
@@ -735,14 +819,10 @@ async function doAuth(mode) {
   try {
     S.api = normalizeApiUrl(document.getElementById("apiInp").value);
     localStorage.setItem("cts_api", S.api);
-    const data = await apiReq(`/api/auth/${mode}`, {
-      method: "POST",
-      body: JSON.stringify({ username: document.getElementById("userInp").value.trim(), password: document.getElementById("passInp").value }),
-    });
+    const data = await apiReq(`/api/auth/${mode}`, { method: "POST", body: JSON.stringify({ username: document.getElementById("userInp").value.trim(), password: document.getElementById("passInp").value }) });
     S.token = data.token; S.user = data.user;
     localStorage.setItem("cts_token", S.token); localStorage.setItem("cts_user", JSON.stringify(S.user));
-    updatePills();
-    S.stories = (await apiReq("/api/stories")).stories || [];
+    updatePills(); S.stories = (await apiReq("/api/stories")).stories || [];
     setTab("home"); toast("Вход выполнен", "good");
   } catch (e) { toast(e.message, "bad"); }
 }
