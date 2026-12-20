@@ -24,13 +24,13 @@
     * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
     html, body {
       margin: 0; padding: 0; height: 100dvh; overflow: hidden;
-      background: radial-gradient(circle at 50% -10%, #2a1247 0%, var(--bg) 58%);
+      background: #0b0611;
       color: var(--text); font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
     }
-    .app { display: flex; flex-direction: column; height: 100dvh; overflow: hidden; position: relative; }
+    .app { display: flex; flex-direction: column; height: 100dvh; overflow: hidden; position: relative; background: #0b0611; }
     .topbar {
       flex: 0 0 auto; padding: calc(10px + env(safe-area-inset-top)) 14px 10px;
-      background: rgba(17, 8, 27, .92); border-bottom: 1px solid var(--border);
+      background: #0b0611; border-bottom: 1px solid var(--border);
       display: flex; align-items: center; justify-content: space-between; gap: 8px; z-index: 30;
     }
     .brand { font-weight: 800; font-size: 18px; letter-spacing: .2px; color: var(--accent-2); }
@@ -46,7 +46,7 @@
     .scroll.vn-mode { padding: 0; overflow: hidden; display: flex; flex-direction: column; justify-content: space-between; }
     .dock {
       flex: 0 0 auto; padding: 8px 10px calc(10px + env(safe-area-inset-bottom));
-      background: #11081b; border-top: 1px solid var(--border);
+      background: #0b0611; border-top: 1px solid var(--border);
       display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; z-index: 30;
     }
     .dock button {
@@ -67,22 +67,22 @@
     .scene-bg.on { opacity: .92; transform: scale(1); }
     .scene-vignette {
       position: fixed; inset: 0; pointer-events: none; z-index: 1;
-      background: linear-gradient(180deg, rgba(11,6,17,.45) 0%, rgba(11,6,17,.18) 45%, rgba(11,6,17,.92) 100%);
+      background: linear-gradient(180deg, #0b0611 0%, rgba(11,6,17,.14) 18%, rgba(11,6,17,.22) 55%, rgba(11,6,17,.96) 100%);
     }
 
     .vn-stage { position: relative; flex: 1 1 auto; width: 100%; height: 100%; overflow: hidden; cursor: pointer; }
     .vn-hud {
-      position: relative; z-index: 5; padding: 12px 14px 0;
+      position: relative; z-index: 5; padding: 10px 12px 0;
       display: flex; justify-content: space-between; align-items: center; gap: 8px;
     }
     .vn-sprite-wrap {
-      position: absolute; left: 50%; bottom: 0; transform: translateX(-50%);
-      width: min(94vw, 520px); height: 78%; pointer-events: none; z-index: 2;
+      position: absolute; left: 50%; bottom: 238px; transform: translateX(-50%);
+      width: min(94vw, 520px); height: 58%; pointer-events: none; z-index: 2;
       display: flex; align-items: flex-end; justify-content: center;
     }
     .vn-sprite {
       max-height: 100%; max-width: 100%; object-fit: contain; object-position: bottom center;
-      filter: drop-shadow(0 0 18px rgba(192,132,252,.28)) drop-shadow(0 18px 34px rgba(0,0,0,.75));
+      filter: drop-shadow(0 16px 30px rgba(0,0,0,.85));
       animation: popIn .32s cubic-bezier(.2,.9,.3,1) both;
     }
     .vn-sprite.anim-hit { animation: spriteHit .28s cubic-bezier(.2,.9,.3,1) both; }
@@ -90,23 +90,23 @@
       filter: drop-shadow(0 0 22px rgba(239,68,68,.42)) drop-shadow(0 18px 34px rgba(0,0,0,.8));
     }
     .vn-dialog-wrap {
-      position: relative; z-index: 6; padding: 0 12px calc(14px + env(safe-area-inset-bottom));
-      margin-top: auto; pointer-events: none;
+      position: fixed; left: 0; right: 0; bottom: calc(58px + env(safe-area-inset-bottom));
+      z-index: 6; padding: 0 12px 10px; pointer-events: none;
     }
     .vn-nameplate {
-      display: inline-block; background: rgba(36, 19, 56, .95);
+      display: inline-block; background: rgba(24, 13, 38, .96);
       border: 1px solid var(--accent-2); border-bottom: none;
-      border-radius: 12px 12px 0 0; padding: 5px 14px; font-size: 13px; font-weight: 800; color: #fff;
+      border-radius: 12px 12px 0 0; padding: 4px 12px; font-size: 12px; font-weight: 800; color: #fff;
     }
     .vn-nameplate.is-thought { border-color: rgba(192, 132, 252, .55); color: var(--muted); }
     .vn-box {
-      pointer-events: auto; background: rgba(24, 13, 38, .82); backdrop-filter: blur(10px);
-      border: 1px solid var(--border); border-radius: 0 18px 18px 18px; padding: 14px 16px;
-      box-shadow: 0 14px 32px rgba(0,0,0,.55);
+      pointer-events: auto; background: rgba(18, 10, 29, .92); backdrop-filter: blur(12px);
+      border: 1px solid var(--border); border-radius: 0 18px 18px 18px; padding: 12px 14px;
+      box-shadow: 0 14px 32px rgba(0,0,0,.65);
     }
-    .vn-text { font-size: 15px; line-height: 1.6; white-space: pre-line; min-height: 64px; }
+    .vn-text { font-size: 14px; line-height: 1.52; white-space: pre-line; min-height: 48px; max-height: 126px; overflow-y: auto; }
     .vn-text.is-thought { font-style: italic; color: #e2d4f7; }
-    .vn-footer { margin-top: 10px; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .vn-footer { margin-top: 8px; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 
     .catalog-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
     .poster-card {
@@ -168,14 +168,15 @@
     .btn.sec { background: var(--surface-2); border: 1px solid var(--border); color: var(--text); }
     .btn.danger { background: rgba(239, 68, 68, .18); border: 1px solid rgba(239, 68, 68, .55); color: #fecaca; }
     .btn.sm { padding: 7px 11px; font-size: 12px; }
-    .bars { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 10px; }
-    .bar { background: rgba(18, 8, 29, .9); border: 1px solid var(--border); border-radius: 12px; padding: 6px 8px; }
-    .bar-track { height: 5px; background: #2c1942; border-radius: 99px; overflow: hidden; margin-top: 4px; }
+    .bars { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 8px; }
+    .bar { background: rgba(11, 6, 17, .85); border: 1px solid var(--border); border-radius: 10px; padding: 4px 7px; }
+    .bar strong { font-size: 13px; }
+    .bar-track { height: 4px; background: #2c1942; border-radius: 99px; overflow: hidden; margin-top: 3px; }
     .bar-fill { height: 100%; background: linear-gradient(90deg, #9333ea, #ec4899); transition: width .35s ease; }
     .choice-btn {
       width: 100%; text-align: left; display: flex; justify-content: space-between; align-items: center;
       background: rgba(36, 19, 56, .96); border: 1px solid var(--accent-2); border-radius: 14px;
-      padding: 12px 14px; color: var(--text); font-weight: 700; font-size: 14px; cursor: pointer;
+      padding: 11px 14px; color: var(--text); font-weight: 700; font-size: 13px; cursor: pointer;
     }
     .choice-btn.locked { opacity: .5; border-style: dashed; }
     .graph-box { background: #10071a; border: 1px solid var(--border); border-radius: 16px; padding: 8px; margin-bottom: 12px; overflow-x: auto; }
@@ -660,11 +661,9 @@ async function uploadAsset(kind, file) {
   let emotion = "neutral";
   if (kind === "character") {
     const picked = document.getElementById("upEmo")?.value || S.uploadEmotion || "neutral";
-    if (picked === "custom") {
-      emotion = normEmotion(prompt("Своя эмоция (например: rage, smirk):", "neutral") || "neutral");
-    } else {
-      emotion = normEmotion(picked);
-    }
+    emotion = picked === "custom"
+      ? normEmotion(prompt("Своя эмоция (например: rage, smirk):", "neutral") || "neutral")
+      : normEmotion(picked);
   }
   const defaultTag = kind === "character"
     ? (assetMeta(document.getElementById("edChar")?.value)?.tag || "Артур")
@@ -954,7 +953,7 @@ function render() {
         <div class="vn-box" onclick="event.stopPropagation()">
           <div class="bars">${renderBarsHTML()}</div>
           <div id="sceneText" class="vn-text ${isThought ? "is-thought" : ""}" onclick="advanceMessage()"></div>
-          ${isLastMsg ? `<div style="display:flex;flex-direction:column;gap:8px;margin-top:12px">${outs.map(c => {
+          ${isLastMsg ? `<div style="display:flex;flex-direction:column;gap:8px;margin-top:10px">${outs.map(c => {
             const locked = c.require_item_id && !S.inventory.some(i => i.item_id === c.require_item_id && i.qty > 0);
             return `<button class="choice-btn ${locked ? "locked" : ""}" onclick="chooseBranch('${c.id}')"><span>${c.label}</span><span class="tag">${locked ? "🔒 " + c.require_item_id : "→"}</span></button>`;
           }).join("") || `<div class="muted">Конец ветки. Нажми «↩ Шаг» или «⏪ К выбору», чтобы вернуться.</div>`}</div>`
