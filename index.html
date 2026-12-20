@@ -101,6 +101,7 @@
     }
     .btn:active { transform: scale(.97); }
     .btn.sec { background: var(--surface-2); border: 1px solid var(--border); color: var(--text); }
+    .btn.danger { background: rgba(239, 68, 68, .18); border: 1px solid rgba(239, 68, 68, .55); color: #fecaca; }
     .btn.sm { padding: 7px 11px; font-size: 12px; }
 
     .stage { display: flex; align-items: flex-end; gap: 12px; margin-bottom: 12px; }
@@ -436,6 +437,20 @@ async function uploadAsset(kind, file) {
   } catch (e) { toast(e.message, "bad"); }
 }
 
+async function deleteAsset(assetId) {
+  if (!assetId) return toast("Сначала выбери картинку", "bad");
+  if (!confirm("Удалить картинку из проекта?")) return;
+  try {
+    await apiReq(`/api/assets/${assetId}`, { method: "DELETE" });
+    S.assets = S.assets.filter(a => a.id !== assetId);
+    S.nodes.forEach(n => {
+      if (n.bg_asset_id === assetId) n.bg_asset_id = null;
+      if (n.character_asset_id === assetId) n.character_asset_id = null;
+    });
+    render(); toast("Картинка удалена", "good");
+  } catch (e) { toast(e.message, "bad"); }
+}
+
 async function saveNode() {
   const node = S.nodes.find(n => n.id === S.editNodeId);
   if (!node) return;
@@ -457,11 +472,57 @@ function addNode() {
   S.editNodeId = id; render();
 }
 
+async function deleteNode(nodeId) {
+  if (!nodeId || S.nodes.length <= 1) return toast("В новелле должна остаться хотя бы 1 сцена", "bad");
+  if (!confirm("Удалить сцену и связанные с ней ветки?")) return;
+  try {
+    await apiReq(`/api/nodes/${nodeId}`, { method: "DELETE" });
+    S.nodes = S.nodes.filter(n => n.id !== nodeId);
+    S.choices = S.choices.filter(c => c.from_node_id !== nodeId && c.to_node_id !== nodeId);
+    if (S.editNodeId === nodeId) S.editNodeId = S.nodes[0]?.id || null;
+    if (S.currentNodeId === nodeId) S.currentNodeId = S.nodes[0]?.id || null;
+    render(); toast("Сцена удалена", "good");
+  } catch (e) { toast(e.message, "bad"); }
+}
+
 function addChoice() {
   const node = S.nodes.find(n => n.id === S.editNodeId);
   if (!node) return;
   S.choices.push({ id: "ch_" + Math.random().toString(36).slice(2, 8), story_id: S.story.id, from_node_id: node.id, to_node_id: node.id, label: "Новый выбор", consume_item: 0 });
   render();
+}
+
+async function deleteChoice(choiceId) {
+  try {
+    const existsOnServer = !String(choiceId).startsWith("ch_") || choiceId.length > 10;
+    if (existsOnServer) await apiReq(`/api/choices/${choiceId}`, { method: "DELETE" }).catch(() => {});
+    S.choices = S.choices.filter(c => c.id !== choiceId);
+    render(); toast("Выбор удалён", "good");
+  } catch (e) { toast(e.message, "bad"); }
+}
+
+async function deleteStory(storyId) {
+  if (!confirm("Удалить новеллу со всеми сценами и сейвами?")) return;
+  try {
+    await apiReq(`/api/stories/${storyId}`, { method: "DELETE" });
+    S.stories = S.stories.filter(s => s.id !== storyId);
+    if (S.story?.id === storyId) {
+      S.story = null; S.nodes = []; S.choices = []; S.assets = []; S.currentNodeId = null; S.editNodeId = null;
+    }
+    render(); toast("Новелла удалена", "good");
+  } catch (e) { toast(e.message, "bad"); }
+}
+
+async function resetPlaySave() {
+  if (!S.story) return;
+  if (!confirm("Сбросить прогресс, статы и рюкзак в этой новелле?")) return;
+  try {
+    await apiReq("/api/play/reset", { method: "POST", body: JSON.stringify({ story_id: S.story.id }) });
+    S.currentNodeId = S.story.start_node_id || S.nodes[0]?.id || null;
+    S.stats = { hp: 100, stamina: 100, karma: 0 };
+    S.inventory = [];
+    updatePills(); render(); toast("Прогресс сброшен", "good");
+  } catch (e) { toast(e.message, "bad"); }
 }
 
 function renderGraphSVG() {
@@ -534,6 +595,7 @@ function render() {
           <button class="btn sm" onclick="openStory('${st.id}','play')">Играть</button>
           <button class="btn sec sm" onclick="openStory('${st.id}','editor')">Редактор</button>
           <button class="btn sec sm" onclick="scaffoldStory('${st.id}')">✨ Каркас</button>
+          <button class="btn danger sm" onclick="deleteStory('${st.id}')">🗑</button>
         </div>
       </div>`;
     }).join("") || `<div class="card muted">Историй пока нет — нажми «+ Новелла».</div>`);
@@ -553,6 +615,7 @@ function render() {
           ${S.nodes.map(n => `<option value="${n.id}" ${n.id===node?.id?"selected":""}>${n.title}</option>`).join("")}
         </select>
         <button class="btn sec sm" onclick="addNode()">+ Сцена</button>
+        <button class="btn danger sm" onclick="deleteNode('${node?.id}')">🗑 Сцена</button>
       </div>
       ${node ? `<div class="card">
         <input id="edTitle" value="${node.title}" style="margin-bottom:8px" />
@@ -560,10 +623,12 @@ function render() {
         <div class="row" style="margin-top:8px">
           <select id="edBg"><option value="">Фон (нет)</option>${bgs.map(a=>`<option value="${a.id}" ${node.bg_asset_id===a.id?"selected":""}>${a.tag}</option>`).join("")}</select>
           <label class="btn sec sm">📁 Фон<input type="file" accept="image/*" hidden onchange="uploadAsset('bg',this.files[0])"></label>
+          <button class="btn danger sm" onclick="deleteAsset(document.getElementById('edBg').value)">🗑</button>
         </div>
         <div class="row" style="margin-top:8px">
           <select id="edChar"><option value="">Персонаж (нет)</option>${chars.map(a=>`<option value="${a.id}" ${node.character_asset_id===a.id?"selected":""}>${a.tag}</option>`).join("")}</select>
           <label class="btn sec sm">📁 Спрайт<input type="file" accept="image/*" hidden onchange="uploadAsset('character',this.files[0])"></label>
+          <button class="btn danger sm" onclick="deleteAsset(document.getElementById('edChar').value)">🗑</button>
         </div>
         <div class="row" style="margin-top:10px">
           <button class="btn sm" onclick="aiFillNode('fill_scene')">✨ Написать</button>
@@ -581,6 +646,7 @@ function render() {
           <select onchange="c.to_node_id=this.value" style="width:128px">
             ${S.nodes.map(n => `<option value="${n.id}" ${c.to_node_id===n.id?"selected":""}>→ ${n.title}</option>`).join("")}
           </select>
+          <button class="btn danger sm" onclick="deleteChoice('${c.id}')">✕</button>
         </div>`).join("") || `<div class="muted">Пока нет выборов — добавь вручную или через «✨ Ветки».</div>`}
       </div>` : ""}`;
     return;
@@ -597,9 +663,12 @@ function render() {
     view.innerHTML = `
       <div class="bars">${renderBarsHTML()}</div>
       <div class="card" onclick="finishTypewriter(${JSON.stringify(bodyText)})">
-        <div class="stage">
-          ${charUrl ? `<img class="portrait" src="${charUrl}" />` : ""}
-          <div><span class="tag">${S.story.title}</span><h3 style="margin:6px 0 0">${node?.title || "Сцена"}</h3></div>
+        <div class="stage" style="justify-content:space-between;align-items:flex-start">
+          <div class="row" style="gap:12px;align-items:flex-end">
+            ${charUrl ? `<img class="portrait" src="${charUrl}" />` : ""}
+            <div><span class="tag">${S.story.title}</span><h3 style="margin:6px 0 0">${node?.title || "Сцена"}</h3></div>
+          </div>
+          <button class="btn sec sm" onclick="event.stopPropagation();resetPlaySave()">↺ Сброс</button>
         </div>
         <div id="sceneText" style="white-space:pre-line;line-height:1.6;margin-bottom:14px"></div>
         <div style="display:flex;flex-direction:column;gap:8px" onclick="event.stopPropagation()">
