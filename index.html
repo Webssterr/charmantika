@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="theme-color" content="#0b0611" />
   <title>Charmy Twine Studio</title>
   <style>
     :root {
@@ -125,9 +126,15 @@
 </div>
 
 <script>
-const API_DEFAULT = localStorage.getItem("cts_api") || "";
+const API_DEFAULT = "https://charmy-twine-api.ivan-petrovich378.workers.dev";
+function normalizeApiUrl(raw) {
+  let base = String(raw || API_DEFAULT).trim().replace(/\/+$/, "");
+  if (base && !/^https?:\/\//i.test(base)) base = "https://" + base;
+  return base;
+}
+
 const S = {
-  api: API_DEFAULT,
+  api: normalizeApiUrl(localStorage.getItem("cts_api") || API_DEFAULT),
   token: localStorage.getItem("cts_token") || "",
   user: JSON.parse(localStorage.getItem("cts_user") || "null"),
   tab: "home",
@@ -140,6 +147,7 @@ const S = {
   editNodeId: null,
   stats: { hp: 100, stamina: 100, karma: 0 },
   inventory: [],
+  lastProvider: "",
 };
 
 function toast(msg) {
@@ -147,7 +155,7 @@ function toast(msg) {
   el.className = "toast";
   el.textContent = msg;
   document.getElementById("toasts").appendChild(el);
-  setTimeout(() => el.remove(), 2600);
+  setTimeout(() => el.remove(), 2800);
 }
 
 function toggleBag() {
@@ -156,19 +164,27 @@ function toggleBag() {
 }
 
 function updatePills() {
-  document.getElementById("creditsPill").textContent = S.user?.role === "admin" ? "👑 Admin" : `✨ ${S.user?.ai_credits ?? 0}`;
+  document.getElementById("creditsPill").textContent =
+    S.user?.role === "admin" ? "👑 Admin" : `✨ ${S.user?.ai_credits ?? 0}`;
   const total = S.inventory.reduce((a, b) => a + (b.qty || 0), 0);
   document.getElementById("bagCount").textContent = total;
 }
 
 async function apiReq(path, opts = {}) {
-  if (!S.api) throw new Error("Укажи URL Worker во вкладке Аккаунт");
+  const base = normalizeApiUrl(S.api);
+  if (!base) throw new Error("Укажи URL Worker во вкладке Аккаунт");
   const headers = { ...(opts.headers || {}) };
   if (S.token) headers.Authorization = "Bearer " + S.token;
   if (!(opts.body instanceof FormData)) headers["Content-Type"] = "application/json";
-  const r = await fetch(S.api.replace(/\/+$/, "") + path, { ...opts, headers });
-  const data = await r.json();
-  if (!r.ok) throw new Error(data.error || "Ошибка API");
+  const r = await fetch(base + path, { ...opts, headers });
+  const raw = await r.text();
+  let data;
+  try {
+    data = JSON.parse(raw);
+  } catch {
+    throw new Error(`Сервер вернул HTML/не-JSON (HTTP ${r.status}). Проверь Worker и Bindings.`);
+  }
+  if (!r.ok) throw new Error(data.error || `Ошибка API (HTTP ${r.status})`);
   return data;
 }
 
@@ -284,50 +300,57 @@ async function chooseBranch(choiceId) {
 
 async function uploadAsset(kind, file) {
   if (!file || !S.story) return;
-  const fd = new FormData();
-  fd.append("file", file);
-  fd.append("story_id", S.story.id);
-  fd.append("kind", kind);
-  const res = await apiReq("/api/assets/upload", { method: "POST", body: fd });
-  S.assets.unshift({ id: res.id, kind, tag: kind, emotion: "neutral", url: res.url });
-  toast("Картинка загружена");
-  render();
+  try {
+    const fd = new FormData();
+    fd.append("file", file);
+    fd.append("story_id", S.story.id);
+    fd.append("kind", kind);
+    const res = await apiReq("/api/assets/upload", { method: "POST", body: fd });
+    S.assets.unshift({ id: res.id, kind, tag: kind, emotion: "neutral", url: res.url });
+    toast("Картинка загружена");
+    render();
+  } catch (e) { toast(e.message); }
 }
 
 async function aiFillNode() {
   const node = S.nodes.find(n => n.id === S.editNodeId);
   if (!node || !S.story) return;
-  toast("Генерирую сцену...");
-  const data = await apiReq("/api/ai/fill", {
-    method: "POST",
-    body: JSON.stringify({
-      story_id: S.story.id,
-      node_id: node.id,
-      mode: "fill_scene",
-      current_text: node.body_text,
-      context_trail: [node.title],
-    }),
-  });
-  const r = data.result || {};
-  node.title = r.title || node.title;
-  node.body_text = r.body_text || node.body_text;
-  node.summary = r.summary || node.summary;
-  if (S.user && S.user.role !== "admin") S.user.ai_credits = Math.max(0, (S.user.ai_credits || 1) - 1);
-  updatePills();
-  render();
-  toast("Готово (не забудь Сохранить)");
+  try {
+    toast("Генерирую сцену (Gemini → Groq → Mistral)...");
+    const data = await apiReq("/api/ai/fill", {
+      method: "POST",
+      body: JSON.stringify({
+        story_id: S.story.id,
+        node_id: node.id,
+        mode: "fill_scene",
+        current_text: node.body_text,
+        context_trail: [node.title],
+      }),
+    });
+    const r = data.result || {};
+    S.lastProvider = data.provider || "";
+    node.title = r.title || node.title;
+    node.body_text = r.body_text || node.body_text;
+    node.summary = r.summary || node.summary;
+    if (S.user && S.user.role !== "admin") S.user.ai_credits = Math.max(0, (S.user.ai_credits || 1) - 1);
+    updatePills();
+    render();
+    toast(`Готово (${S.lastProvider || "AI"}). Нажми Сохранить`);
+  } catch (e) { toast(e.message); }
 }
 
 async function saveNode() {
   const node = S.nodes.find(n => n.id === S.editNodeId);
   if (!node) return;
-  node.title = document.getElementById("edTitle").value;
-  node.body_text = document.getElementById("edText").value;
-  node.bg_asset_id = document.getElementById("edBg").value || null;
-  node.character_asset_id = document.getElementById("edChar").value || null;
-  const nodeChoices = S.choices.filter(c => c.from_node_id === node.id);
-  await apiReq("/api/nodes/save", { method: "POST", body: JSON.stringify({ node, choices: nodeChoices }) });
-  toast("Ячейка сохранена");
+  try {
+    node.title = document.getElementById("edTitle").value;
+    node.body_text = document.getElementById("edText").value;
+    node.bg_asset_id = document.getElementById("edBg").value || null;
+    node.character_asset_id = document.getElementById("edChar").value || null;
+    const nodeChoices = S.choices.filter(c => c.from_node_id === node.id);
+    await apiReq("/api/nodes/save", { method: "POST", body: JSON.stringify({ node, choices: nodeChoices }) });
+    toast("Ячейка сохранена");
+  } catch (e) { toast(e.message); }
 }
 
 function addNode() {
@@ -354,7 +377,7 @@ function render() {
     view.innerHTML = `<div class="card">
       <h3>Аккаунт и сервер</h3>
       <label class="muted">URL Cloudflare Worker</label>
-      <input id="apiInp" value="${S.api}" placeholder="https://charmy-twine-api....workers.dev" style="margin:6px 0 10px" />
+      <input id="apiInp" value="${S.api}" placeholder="https://charmy-twine-api.ivan-petrovich378.workers.dev" style="margin:6px 0 10px" />
       <label class="muted">Логин</label>
       <input id="userInp" placeholder="webster" style="margin:6px 0 10px" />
       <label class="muted">Пароль</label>
@@ -413,6 +436,7 @@ function render() {
           <button class="btn sm" onclick="saveNode()">Сохранить</button>
           <button class="btn sec sm" onclick="S.currentNodeId='${node.id}';setTab('play')">Тест отсюда</button>
         </div>
+        ${S.lastProvider ? `<div class="muted" style="margin-top:6px">Последний провайдер: ${S.lastProvider}</div>` : ""}
       </div>
       <div class="card">
         <div class="row" style="justify-content:space-between;margin-bottom:6px"><strong>Развилки</strong><button class="btn sec sm" onclick="addChoice()">+ Выбор</button></div>
@@ -449,7 +473,7 @@ function render() {
 
 async function doAuth(mode) {
   try {
-    S.api = document.getElementById("apiInp").value.trim();
+    S.api = normalizeApiUrl(document.getElementById("apiInp").value);
     localStorage.setItem("cts_api", S.api);
     const username = document.getElementById("userInp").value.trim();
     const password = document.getElementById("passInp").value;
