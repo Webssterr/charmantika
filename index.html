@@ -382,28 +382,71 @@ function finishTypewriter(fullText) {
   if (el) el.textContent = fullText;
 }
 
-async function aiFillNode(mode = "fill_scene") {
+async function aiFillNode(mode = "continue") {
   const node = S.nodes.find(n => n.id === S.editNodeId);
   if (!node || !S.story) return;
+
+  const incomingChoice = S.choices.find(c => c.to_node_id === node.id);
+  const parentNode = incomingChoice
+    ? S.nodes.find(n => n.id === incomingChoice.from_node_id)
+    : null;
+
   try {
-    toast("ИИ пишет (Gemini → Groq → Mistral)...");
+    toast("ИИ продолжает ветку...");
     const data = await apiReq("/api/ai/fill", {
       method: "POST",
-      body: JSON.stringify({ story_id: S.story.id, node_id: node.id, mode, current_text: node.body_text, context_trail: [node.title] }),
+      body: JSON.stringify({
+        story_id: S.story.id,
+        node_id: node.id,
+        mode,
+        current_title: node.title,
+        current_text: node.body_text || "",
+        parent_title: parentNode?.title || "",
+        parent_summary: parentNode?.summary || (parentNode?.body_text || "").slice(0, 350),
+        choice_label: incomingChoice?.label || "",
+        stats: S.stats,
+        inventory: S.inventory.map(i => i.item_id),
+      }),
     });
+
     const r = data.result || {};
     S.lastProvider = data.provider || "";
-    if (r.title) node.title = r.title;
-    if (r.body_text) node.body_text = r.body_text;
-    if (r.summary) node.summary = r.summary;
-    if (Array.isArray(r.choices)) {
-      for (const ch of r.choices) {
-        if (ch?.label) {
-          S.choices.push({ id: "ch_" + Math.random().toString(36).slice(2, 8), story_id: S.story.id, from_node_id: node.id, to_node_id: node.id, label: ch.label, consume_item: 0 });
-        }
+
+    if (mode !== "branches") {
+      if (r.body_text) node.body_text = r.body_text;
+      if (r.summary) node.summary = r.summary;
+      if (!node.title || node.title === "Новая сцена") {
+        node.title = r.title || node.title;
       }
     }
-    if (S.user && S.user.role !== "admin") S.user.ai_credits = Math.max(0, (S.user.ai_credits || 1) - 1);
+
+    if (Array.isArray(r.choices) && (mode === "branches" || !S.choices.some(c => c.from_node_id === node.id))) {
+      for (const ch of r.choices) {
+        if (!ch?.label) continue;
+        const targetId = "nd_" + Math.random().toString(36).slice(2, 10);
+        S.nodes.push({
+          id: targetId,
+          story_id: S.story.id,
+          title: ch.next_title || ch.label.slice(0, 28),
+          body_text: "",
+          summary: "",
+          state_changes_json: "{}",
+          grant_items_json: "[]",
+        });
+        S.choices.push({
+          id: "ch_" + Math.random().toString(36).slice(2, 8),
+          story_id: S.story.id,
+          from_node_id: node.id,
+          to_node_id: targetId,
+          label: ch.label,
+          consume_item: 0,
+        });
+      }
+    }
+
+    if (S.user && S.user.role !== "admin") {
+      S.user.ai_credits = Math.max(0, (S.user.ai_credits || 1) - 1);
+    }
     updatePills(); render();
     toast(`Готово (${S.lastProvider || "AI"})`, "good");
   } catch (e) { toast(e.message, "bad"); }
@@ -605,6 +648,8 @@ function render() {
   if (S.tab === "editor") {
     if (!S.story) return (view.innerHTML = `<div class="card">Выбери новеллу на Главной</div>`);
     const node = S.nodes.find(n => n.id === S.editNodeId) || S.nodes[0];
+    const incomingChoice = S.choices.find(c => c.to_node_id === node?.id);
+    const parentNode = incomingChoice ? S.nodes.find(n => n.id === incomingChoice.from_node_id) : null;
     const bgs = S.assets.filter(a => a.kind === "bg");
     const chars = S.assets.filter(a => a.kind === "character");
     const outs = S.choices.filter(c => c.from_node_id === node?.id);
@@ -618,6 +663,7 @@ function render() {
         <button class="btn danger sm" onclick="deleteNode('${node?.id}')">🗑 Сцена</button>
       </div>
       ${node ? `<div class="card">
+        ${parentNode ? `<div class="muted" style="margin-bottom:8px">Вход из: <strong>${parentNode.title}</strong>${incomingChoice?.label ? ` · выбор «${incomingChoice.label}»` : ""}</div>` : `<div class="muted" style="margin-bottom:8px">Стартовая или несвязанная сцена</div>`}
         <input id="edTitle" value="${node.title}" style="margin-bottom:8px" />
         <textarea id="edText" placeholder="Текст сцены...">${node.body_text || ""}</textarea>
         <div class="row" style="margin-top:8px">
@@ -631,9 +677,9 @@ function render() {
           <button class="btn danger sm" onclick="deleteAsset(document.getElementById('edChar').value)">🗑</button>
         </div>
         <div class="row" style="margin-top:10px">
-          <button class="btn sm" onclick="aiFillNode('fill_scene')">✨ Написать</button>
-          <button class="btn sec sm" onclick="aiFillNode('expand_scene')">✨ Дополнить</button>
-          <button class="btn sec sm" onclick="aiFillNode('choices')">✨ Ветки</button>
+          <button class="btn sm" onclick="aiFillNode('continue')">✨ Продолжить</button>
+          <button class="btn sec sm" onclick="aiFillNode('expand')">✨ Дополнить</button>
+          <button class="btn sec sm" onclick="aiFillNode('branches')">✨ Ветки</button>
           <button class="btn sm" onclick="saveNode()">Сохранить</button>
           <button class="btn sec sm" onclick="S.currentNodeId='${node.id}';setTab('play')">▶ Тест</button>
         </div>
