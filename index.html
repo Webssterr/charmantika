@@ -85,6 +85,10 @@
       filter: drop-shadow(0 0 18px rgba(192,132,252,.28)) drop-shadow(0 18px 34px rgba(0,0,0,.75));
       animation: popIn .32s cubic-bezier(.2,.9,.3,1) both;
     }
+    .vn-sprite.anim-hit { animation: spriteHit .28s cubic-bezier(.2,.9,.3,1) both; }
+    .vn-sprite.anim-angry {
+      filter: drop-shadow(0 0 22px rgba(239,68,68,.42)) drop-shadow(0 18px 34px rgba(0,0,0,.8));
+    }
     .vn-dialog-wrap {
       position: relative; z-index: 6; padding: 0 12px calc(14px + env(safe-area-inset-bottom));
       margin-top: auto; pointer-events: none;
@@ -145,6 +149,12 @@
     }
     @keyframes fadeUp { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
     @keyframes popIn { from { opacity: 0; transform: translateY(14px) scale(.97); } to { opacity: 1; transform: translateY(0) scale(1); } }
+    @keyframes spriteHit {
+      0% { transform: translateX(0) scale(1); }
+      35% { transform: translateX(18px) scale(1.04) rotate(2deg); }
+      70% { transform: translateX(-8px) scale(.99); }
+      100% { transform: translateX(0) scale(1); }
+    }
     .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
     input, textarea, select {
       width: 100%; background: #10071a; color: var(--text);
@@ -235,6 +245,30 @@ const normalizeApiUrl = (raw) => {
   return base;
 };
 
+const EMOTIONS = [
+  { id: "neutral", label: "Нейтрально" },
+  { id: "angry",   label: "Злой / напряжение" },
+  { id: "hit",     label: "Удар / действие" },
+  { id: "smirk",   label: "Ухмылка" },
+  { id: "sad",     label: "Грусть / боль" },
+  { id: "shock",   label: "Шок" },
+  { id: "custom",  label: "Своя эмоция..." },
+];
+
+const EMO_ALIASES = {
+  neutral: "neutral", нейтрально: "neutral", спокойно: "neutral", база: "neutral",
+  angry: "angry", злой: "angry", злая: "angry", ярость: "angry",
+  hit: "hit", удар: "hit", атака: "hit", action: "hit",
+  smirk: "smirk", ухмылка: "smirk", насмешка: "smirk",
+  sad: "sad", грусть: "sad", боль: "sad", грустный: "sad",
+  shock: "shock", шок: "shock", удивление: "shock",
+};
+
+const normEmotion = (raw) => {
+  const k = String(raw || "neutral").trim().toLowerCase();
+  return EMO_ALIASES[k] || k || "neutral";
+};
+
 const S = {
   api: normalizeApiUrl(localStorage.getItem("cts_api") || API_DEFAULT),
   token: localStorage.getItem("cts_token") || "",
@@ -245,6 +279,7 @@ const S = {
   msgIndex: 0, history: [],
   stats: { hp: 100, stamina: 100, karma: 0 },
   inventory: [], lastProvider: "",
+  uploadEmotion: "neutral", insertEmotion: "neutral",
   typeTimer: null, soundOn: localStorage.getItem("cts_sound") !== "0",
 };
 
@@ -306,14 +341,43 @@ const assetMeta = (id) => S.assets.find(a => a.id === id) || null;
 
 function splitLines(node) {
   const raw = String(node?.body_text || "").trim();
-  if (!raw) return [{ speaker: node?.title || "Рассказчик", text: "Пустая сцена." }];
+  if (!raw) return [{ speaker: node?.title || "Рассказчик", emotion: "", text: "Пустая сцена." }];
   const chunks = raw.includes("|||") ? raw.split("|||") : raw.split(/\n{2,}/);
   return chunks.map(c => c.trim()).filter(Boolean).map(part => {
     const m = part.match(/^\[([^\]]+)\]\s*([\s\S]*)$/);
-    if (m) return { speaker: m[1].trim(), text: m[2].trim() };
-    const charName = assetMeta(node?.character_asset_id)?.tag;
-    return { speaker: charName || node?.title || "Рассказчик", text: part };
+    const fallbackName = assetMeta(node?.character_asset_id)?.tag || node?.title || "Рассказчик";
+    if (!m) return { speaker: fallbackName, emotion: "", text: part };
+    const meta = m[1].trim();
+    const parts = meta.split(/[|@]/).map(s => s.trim()).filter(Boolean);
+    return {
+      speaker: parts[0] || fallbackName,
+      emotion: parts[1] ? normEmotion(parts[1]) : "",
+      text: m[2].trim(),
+    };
   });
+}
+
+function resolveSpriteAsset(node, line) {
+  const chars = S.assets.filter(a => a.kind === "character");
+  const speakerNorm = String(line?.speaker || "").trim().toLowerCase();
+  const emoNorm = line?.emotion ? normEmotion(line.emotion) : "";
+
+  const bySpeaker = speakerNorm
+    ? chars.filter(a => String(a.tag || a.character_name || "").trim().toLowerCase() === speakerNorm)
+    : [];
+
+  if (emoNorm && bySpeaker.length) {
+    const exact = bySpeaker.find(a => normEmotion(a.emotion) === emoNorm);
+    if (exact) return exact;
+  }
+  if (bySpeaker.length) {
+    return bySpeaker.find(a => normEmotion(a.emotion) === "neutral") || bySpeaker[0];
+  }
+  if (emoNorm) {
+    const byEmoOnly = chars.find(a => normEmotion(a.emotion) === emoNorm);
+    if (byEmoOnly) return byEmoOnly;
+  }
+  return assetMeta(node?.character_asset_id);
 }
 
 function saveHistoryLocal() {
@@ -571,16 +635,74 @@ async function scaffoldStory(storyId) {
   } catch (e) { toast(e.message, "bad"); }
 }
 
+async function compressImageIfNeeded(file, maxBytes = 2.2 * 1024 * 1024) {
+  if (!file || file.size <= maxBytes || !file.type.startsWith("image/")) return file;
+  const img = await new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const el = new Image();
+    el.onload = () => { URL.revokeObjectURL(url); resolve(el); };
+    el.onerror = () => { URL.revokeObjectURL(url); reject(new Error("Не удалось прочитать картинку")); };
+    el.src = url;
+  });
+  const scale = Math.min(1, 1600 / Math.max(img.width, img.height));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(img.width * scale));
+  canvas.height = Math.max(1, Math.round(img.height * scale));
+  canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
+  const mime = file.type === "image/png" ? "image/png" : "image/jpeg";
+  const blob = await new Promise((r) => canvas.toBlob(r, mime, 0.85));
+  if (!blob || blob.size >= file.size) return file;
+  return new File([blob], file.name.replace(/\.\w+$/, mime === "image/png" ? ".png" : ".jpg"), { type: mime });
+}
+
 async function uploadAsset(kind, file) {
   if (!file || !S.story) return;
-  const tag = (prompt("Имя персонажа или тег (например: Мэри, Офис):", kind) || kind).trim();
+  let emotion = "neutral";
+  if (kind === "character") {
+    const picked = document.getElementById("upEmo")?.value || S.uploadEmotion || "neutral";
+    if (picked === "custom") {
+      emotion = normEmotion(prompt("Своя эмоция (например: rage, smirk):", "neutral") || "neutral");
+    } else {
+      emotion = normEmotion(picked);
+    }
+  }
+  const defaultTag = kind === "character"
+    ? (assetMeta(document.getElementById("edChar")?.value)?.tag || "Артур")
+    : "Фон";
+  const tag = (prompt(kind === "character" ? "Имя персонажа:" : "Название фона:", defaultTag) || defaultTag).trim();
+
   try {
+    toast(`Загружаю (${tag} · ${emotion})...`);
+    const prepared = await compressImageIfNeeded(file);
     const fd = new FormData();
-    fd.append("file", file); fd.append("story_id", S.story.id); fd.append("kind", kind); fd.append("tag", tag);
+    fd.append("file", prepared);
+    fd.append("story_id", S.story.id);
+    fd.append("kind", kind);
+    fd.append("tag", tag);
+    fd.append("emotion", emotion);
     const res = await apiReq("/api/assets/upload", { method: "POST", body: fd });
-    S.assets.unshift({ id: res.id, kind, tag, emotion: "neutral", url: res.url });
-    toast("Картинка загружена", "good"); render();
-  } catch (e) { toast(e.message, "bad"); }
+    S.assets.unshift({ id: res.id, kind, tag, emotion: normEmotion(res.emotion || emotion), url: res.url });
+    toast(`Загружено: ${tag} [${emotion}]`, "good");
+    render();
+  } catch (e) {
+    toast(e.message === "Failed to fetch" ? "Сеть/лимит при загрузке (проверь размер файла и IMGBB_API_KEY)" : e.message, "bad");
+  }
+}
+
+function insertEmotionTag(emotion) {
+  const ta = document.getElementById("edText");
+  const node = S.nodes.find(n => n.id === S.editNodeId);
+  if (!ta || !node) return;
+  const emo = emotion === "custom"
+    ? normEmotion(prompt("Своя эмоция:", "neutral") || "neutral")
+    : normEmotion(emotion);
+  const charTag = assetMeta(document.getElementById("edChar")?.value || node.character_asset_id)?.tag || "Персонаж";
+  const prefix = ta.value && !ta.value.endsWith("\n") ? "\n\n" : "";
+  const snippet = `${prefix}[${charTag} | ${emo}] `;
+  const pos = ta.selectionStart ?? ta.value.length;
+  ta.value = ta.value.slice(0, pos) + snippet + ta.value.slice(pos);
+  node.body_text = ta.value;
+  ta.focus();
 }
 
 async function deleteAsset(assetId) {
@@ -720,7 +842,7 @@ function render() {
     const castBlock = S.assets.filter(a => a.kind === "character").length ? `<div class="card">
       <div style="font-weight:800;margin-bottom:8px">Персонажи проекта</div>
       <div class="cast-row">${S.assets.filter(a => a.kind === "character").map(c => `
-        <div class="cast-card"><img src="${c.url}" /><strong>${c.tag || "Персонаж"}</strong><span class="muted">${c.emotion || "спрайт"}</span></div>
+        <div class="cast-card"><img src="${c.url}" /><strong>${c.tag || "Персонаж"}</strong><span class="muted">${normEmotion(c.emotion)}</span></div>
       `).join("")}</div>
     </div>` : "";
 
@@ -759,14 +881,26 @@ function render() {
       ${node ? `<div class="card">
         <div class="muted" style="margin-bottom:8px">${parentNode ? `Вход из: <strong>${parentNode.title}</strong>${incomingChoice?.label ? ` · «${incomingChoice.label}»` : ""}` : "Стартовая или несвязанная сцена"}</div>
         <input id="edTitle" value="${node.title}" style="margin-bottom:8px" />
-        <textarea id="edText" placeholder="[Мысли] Внутренний монолог\n\n[Имя] Диалог персонажа">${node.body_text || ""}</textarea>
+        <div class="row" style="margin-bottom:8px">
+          <select id="insertEmo" style="width:170px" onchange="S.insertEmotion=this.value">
+            ${EMOTIONS.map(e => `<option value="${e.id}" ${S.insertEmotion===e.id?"selected":""}>${e.label}</option>`).join("")}
+          </select>
+          <button class="btn sec sm" onclick="insertEmotionTag(document.getElementById('insertEmo').value)">+ Тег в реплику</button>
+        </div>
+        <textarea id="edText" placeholder="[Мысли] Внутренний монолог\n\n[Артур | angry] Диалог персонажа">${node.body_text || ""}</textarea>
         <div class="row" style="margin-top:8px">
           <select id="edBg"><option value="">Фон (нет)</option>${bgs.map(a=>`<option value="${a.id}" ${node.bg_asset_id===a.id?"selected":""}>${a.tag}</option>`).join("")}</select>
           <label class="btn sec sm">📁 Фон<input type="file" accept="image/*" hidden onchange="uploadAsset('bg',this.files[0])"></label>
           <button class="btn danger sm" onclick="deleteAsset(document.getElementById('edBg').value)">🗑</button>
         </div>
         <div class="row" style="margin-top:8px">
-          <select id="edChar"><option value="">Персонаж (нет)</option>${chars.map(a=>`<option value="${a.id}" ${node.character_asset_id===a.id?"selected":""}>${a.tag}</option>`).join("")}</select>
+          <select id="edChar">
+            <option value="">Персонаж (нет)</option>
+            ${chars.map(a=>`<option value="${a.id}" ${node.character_asset_id===a.id?"selected":""}>${a.tag} [${normEmotion(a.emotion)}]</option>`).join("")}
+          </select>
+          <select id="upEmo" style="width:154px" onchange="S.uploadEmotion=this.value">
+            ${EMOTIONS.map(e => `<option value="${e.id}" ${S.uploadEmotion===e.id?"selected":""}>${e.label}</option>`).join("")}
+          </select>
           <label class="btn sec sm">📁 Спрайт<input type="file" accept="image/*" hidden onchange="uploadAsset('character',this.files[0])"></label>
           <button class="btn danger sm" onclick="deleteAsset(document.getElementById('edChar').value)">🗑</button>
         </div>
@@ -795,11 +929,13 @@ function render() {
     const node = S.nodes.find(n => n.id === S.currentNodeId) || S.nodes[0];
     const lines = splitLines(node);
     if (S.msgIndex >= lines.length) S.msgIndex = lines.length - 1;
-    const current = lines[S.msgIndex] || { speaker: node?.title || "Сцена", text: "" };
+    const current = lines[S.msgIndex] || { speaker: node?.title || "Сцена", emotion: "", text: "" };
     const isThought = /мысл/i.test(current.speaker || "");
     const isLastMsg = S.msgIndex >= lines.length - 1;
     const bgUrl = assetUrl(node?.bg_asset_id);
-    const charUrl = assetUrl(node?.character_asset_id);
+    const spriteAsset = resolveSpriteAsset(node, current);
+    const charUrl = spriteAsset?.url || "";
+    const spriteAnimClass = current.emotion === "hit" ? "anim-hit" : current.emotion === "angry" ? "anim-angry" : "";
     if (bgUrl) { bgEl.style.backgroundImage = `url('${bgUrl}')`; bgEl.classList.add("on"); }
     const outs = S.choices.filter(c => c.from_node_id === node?.id);
 
@@ -812,9 +948,9 @@ function render() {
           <button class="pill" onclick="resetPlaySave()">↺</button>
         </div>
       </div>
-      ${charUrl ? `<div class="vn-sprite-wrap"><img class="vn-sprite" src="${charUrl}" /></div>` : ""}
+      ${charUrl ? `<div class="vn-sprite-wrap"><img key="${spriteAsset.id}_${S.msgIndex}" class="vn-sprite ${spriteAnimClass}" src="${charUrl}" /></div>` : ""}
       <div class="vn-dialog-wrap">
-        <div class="vn-nameplate ${isThought ? "is-thought" : ""}">${current.speaker} · ${S.msgIndex + 1}/${lines.length}</div>
+        <div class="vn-nameplate ${isThought ? "is-thought" : ""}">${current.speaker}${current.emotion ? " · " + current.emotion : ""} · ${S.msgIndex + 1}/${lines.length}</div>
         <div class="vn-box" onclick="event.stopPropagation()">
           <div class="bars">${renderBarsHTML()}</div>
           <div id="sceneText" class="vn-text ${isThought ? "is-thought" : ""}" onclick="advanceMessage()"></div>
