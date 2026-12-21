@@ -157,6 +157,16 @@
       border-radius: 18px; padding: 14px; margin-bottom: 12px;
       box-shadow: 0 10px 28px rgba(0, 0, 0, .35); animation: fadeUp .26s ease both;
     }
+    .cell-card {
+      background: rgba(16, 8, 28, .94); border: 1px solid var(--border);
+      border-radius: 16px; padding: 12px; margin-bottom: 10px;
+    }
+    .cell-head {
+      display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px;
+    }
+    .cast-slot {
+      display: grid; grid-template-columns: 1fr 140px auto; gap: 6px; align-items: center; margin-bottom: 6px;
+    }
     @keyframes fadeUp { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
     @keyframes popIn { from { opacity: 0; transform: translateY(14px) scale(.97); } to { opacity: 1; transform: translateY(0) scale(1); } }
     @keyframes spriteHit {
@@ -168,9 +178,9 @@
     .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
     input, textarea, select {
       width: 100%; background: #10071a; color: var(--text);
-      border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px; font-size: 14px;
+      border: 1px solid var(--border); border-radius: 12px; padding: 9px 11px; font-size: 13px;
     }
-    textarea { min-height: 120px; resize: vertical; line-height: 1.5; }
+    textarea { min-height: 86px; resize: vertical; line-height: 1.5; }
     .btn {
       background: linear-gradient(135deg, #7e22ce, #9333ea); color: #fff; border: none;
       border-radius: 12px; padding: 10px 14px; font-weight: 700; font-size: 13px; cursor: pointer;
@@ -292,7 +302,9 @@ const S = {
   msgIndex: 0, history: [],
   stats: { hp: 100, stamina: 100, karma: 0 },
   inventory: [], lastProvider: "",
-  uploadEmotion: "neutral", insertEmotion: "neutral",
+  uploadEmotion: "neutral",
+  bgSearch: "", charSearch: "",
+  _editCellsNodeId: null, _editCells: [],
   typeTimer: null, soundOn: localStorage.getItem("cts_sound") !== "0",
 };
 
@@ -352,7 +364,6 @@ function setTab(tab) {
 const assetUrl = (id) => S.assets.find(a => a.id === id)?.url || "";
 const assetMeta = (id) => S.assets.find(a => a.id === id) || null;
 
-// Парсит одну запись персонажа "Имя | эмоция"
 function parseActorToken(rawToken, fallbackName) {
   const parts = String(rawToken || "").split(/[|@]/).map(s => s.trim()).filter(Boolean);
   return {
@@ -361,11 +372,6 @@ function parseActorToken(rawToken, fallbackName) {
   };
 }
 
-// Поддержка:
-//   [bg: Боксы] / [Фон: Гараж] — смена фона с текущей реплики
-//   [Имя | эмоция] — один персонаж
-//   [Имя1 | emo + Имя2 | emo] — несколько персонажей одновременно (первый = говорящий)
-//   [clear] / [Никто] — убрать спрайт с экрана
 function splitLines(node) {
   const raw = String(node?.body_text || "").trim();
   if (!raw) return [{ speaker: node?.title || "Рассказчик", emotion: "", text: "Пустая сцена.", cast: [], bgTag: "", clearSprites: false }];
@@ -378,7 +384,6 @@ function splitLines(node) {
     let bgTag = "";
     let clearSprites = false;
 
-    // Вытаскиваем ведущие [bg: ...] / [фон: ...] теги
     while (true) {
       const bm = text.match(/^\[(bg|фон)\s*:\s*([^\]]+)\]\s*/i);
       if (!bm) break;
@@ -400,18 +405,23 @@ function splitLines(node) {
     }
 
     const rawActors = meta.split("+").map(s => s.trim()).filter(Boolean);
-    const cast = rawActors.map((tok, i) => ({
-      ...parseActorToken(tok, fallbackName),
-      active: i === 0,
+    const parsedActors = rawActors.map((tok) => parseActorToken(tok, fallbackName));
+    const firstIsNarr = /^(мысли|рассказчик)$/i.test(parsedActors[0]?.speaker || "");
+    const speaker = firstIsNarr ? parsedActors[0].speaker : (parsedActors[0]?.speaker || fallbackName);
+    const castActors = firstIsNarr ? parsedActors.slice(1) : parsedActors;
+
+    const cast = castActors.map((actor, i) => ({
+      ...actor,
+      active: !firstIsNarr && i === 0,
     }));
 
     return {
-      speaker: cast[0]?.speaker || fallbackName,
-      emotion: cast[0]?.emotion || "",
+      speaker,
+      emotion: firstIsNarr ? "" : (cast[0]?.emotion || ""),
       text: body,
       cast,
       bgTag: activeBgTag,
-      clearSprites,
+      clearSprites: !cast.length && !firstIsNarr ? false : (!cast.length && firstIsNarr),
     };
   });
 }
@@ -460,6 +470,138 @@ function groupCharactersByName() {
     const neutral = g.items.find(x => normEmotion(x.emotion) === "neutral") || g.items[0];
     return { name: g.name, cover: neutral, count: g.items.length };
   });
+}
+
+function parseCellsFromNode(node) {
+  const raw = String(node?.body_text || "").trim();
+  const fallbackBg = node?.bg_asset_id || "";
+  const fallbackChar = assetMeta(node?.character_asset_id)?.tag || "";
+  if (!raw) {
+    return [{
+      bgId: fallbackBg,
+      speaker: fallbackChar || "Мысли",
+      cast: fallbackChar ? [{ name: fallbackChar, emotion: "neutral" }] : [],
+      text: "",
+    }];
+  }
+  const lines = splitLines(node);
+  let curBgId = fallbackBg;
+  return lines.map((l) => {
+    if (l.bgTag) {
+      const hitBg = S.assets.find(
+        (a) => a.kind === "bg" && String(a.tag || "").trim().toLowerCase() === l.bgTag.toLowerCase()
+      );
+      if (hitBg) curBgId = hitBg.id;
+    }
+    const cast = l.clearSprites
+      ? []
+      : (l.cast && l.cast.length
+          ? l.cast.map((c) => ({ name: c.speaker, emotion: normEmotion(c.emotion || "neutral") }))
+          : (!/^(мысли|рассказчик)$/i.test(l.speaker || "") && l.speaker
+              ? [{ name: l.speaker, emotion: normEmotion(l.emotion || "neutral") }]
+              : []));
+    return { bgId: curBgId, speaker: l.speaker || "Рассказчик", cast, text: l.text || "" };
+  });
+}
+
+function serializeCellsToBodyText(node, cells) {
+  let prevBgId = node?.bg_asset_id || "";
+  return (cells || []).map((cell) => {
+    const parts = [];
+    if (cell.bgId && cell.bgId !== prevBgId) {
+      const bgName = assetMeta(cell.bgId)?.tag;
+      if (bgName) parts.push(`[bg: ${bgName}]`);
+      prevBgId = cell.bgId;
+    }
+    const sp = String(cell.speaker || "Рассказчик").trim();
+    const isNarr = /^(мысли|рассказчик)$/i.test(sp);
+    const cast = (cell.cast || []).filter((c) => c && c.name);
+
+    if (!cast.length && isNarr) {
+      parts.push(`[${sp}] ${cell.text || ""}`);
+    } else if (!cast.length) {
+      parts.push(`[clear] ${cell.text || ""}`);
+    } else {
+      const ordered = [...cast].sort((a, b) => {
+        const aSp = a.name.toLowerCase() === sp.toLowerCase() ? -1 : 0;
+        const bSp = b.name.toLowerCase() === sp.toLowerCase() ? -1 : 0;
+        return aSp - bSp;
+      });
+      const head = ordered.map((c) => `${c.name} | ${normEmotion(c.emotion || "neutral")}`).join(" + ");
+      const tag = isNarr ? `${sp} + ${head}` : head;
+      parts.push(`[${tag}] ${cell.text || ""}`);
+    }
+    return parts.join(" ");
+  }).join("|||");
+}
+
+function ensureEditCells(node) {
+  if (!node) return [];
+  if (S._editCellsNodeId !== node.id) {
+    S._editCellsNodeId = node.id;
+    S._editCells = parseCellsFromNode(node);
+  }
+  return S._editCells;
+}
+
+function syncCellsToNode(node) {
+  if (!node) return;
+  const cells = ensureEditCells(node);
+  node.body_text = serializeCellsToBodyText(node, cells);
+}
+
+function addCell(nodeId, cloneFromIndex = -1) {
+  const node = S.nodes.find((n) => n.id === nodeId);
+  if (!node) return;
+  const cells = ensureEditCells(node);
+  const src = cloneFromIndex >= 0 ? cells[cloneFromIndex] : null;
+  cells.push(src
+    ? { bgId: src.bgId, speaker: src.speaker, cast: src.cast.map((c) => ({ ...c })), text: "" }
+    : { bgId: node.bg_asset_id || "", speaker: "Мысли", cast: [], text: "" }
+  );
+  syncCellsToNode(node);
+  render();
+}
+
+function removeCell(nodeId, idx) {
+  const node = S.nodes.find((n) => n.id === nodeId);
+  const cells = ensureEditCells(node);
+  if (cells.length <= 1) return toast("В сцене должна остаться хотя бы 1 ячейка", "bad");
+  cells.splice(idx, 1);
+  syncCellsToNode(node);
+  render();
+}
+
+function moveCell(nodeId, idx, dir) {
+  const node = S.nodes.find((n) => n.id === nodeId);
+  const cells = ensureEditCells(node);
+  const next = idx + dir;
+  if (next < 0 || next >= cells.length) return;
+  [cells[idx], cells[next]] = [cells[next], cells[idx]];
+  syncCellsToNode(node);
+  render();
+}
+
+function addCastToCell(nodeId, cellIdx) {
+  const node = S.nodes.find((n) => n.id === nodeId);
+  const cells = ensureEditCells(node);
+  const cell = cells[cellIdx];
+  if (!cell) return;
+  const firstChar = groupCharactersByName()[0]?.name || "Персонаж";
+  cell.cast.push({ name: firstChar, emotion: "neutral" });
+  if (/^(мысли|рассказчик)$/i.test(cell.speaker || "")) cell.speaker = firstChar;
+  syncCellsToNode(node);
+  render();
+}
+
+function removeCastFromCell(nodeId, cellIdx, castIdx) {
+  const node = S.nodes.find((n) => n.id === nodeId);
+  const cells = ensureEditCells(node);
+  const cell = cells[cellIdx];
+  if (!cell) return;
+  cell.cast.splice(castIdx, 1);
+  syncCellsToNode(node);
+  render();
 }
 
 function saveHistoryLocal() {
@@ -554,6 +696,7 @@ async function loadStoryGraph(storyId) {
   const data = await apiReq(`/api/stories/${storyId}/graph`);
   S.story = data.story; S.nodes = data.nodes; S.choices = data.choices; S.assets = data.assets;
   S.editNodeId = S.nodes[0]?.id || null;
+  S._editCellsNodeId = null; S._editCells = [];
   S.msgIndex = 0;
   loadHistoryLocal(storyId);
   const saved = await apiReq(`/api/play/load?story_id=${storyId}`);
@@ -678,7 +821,7 @@ async function aiFillNode(mode = "continue") {
     S.lastProvider = data.provider || "";
     if (mode !== "branches") {
       if (Array.isArray(r.lines) && r.lines.length) {
-        node.body_text = r.lines.map(x => `[${x.speaker || "Рассказчик"}] ${x.text || ""}`).join("\n\n");
+        node.body_text = r.lines.map(x => `[${x.speaker || "Рассказчик"}] ${x.text || ""}`).join("|||");
       } else if (r.body_text) {
         node.body_text = r.body_text;
       }
@@ -686,6 +829,7 @@ async function aiFillNode(mode = "continue") {
       if (!node.title || /^(новая сцена|начало|сцена)$/i.test(node.title.trim())) {
         node.title = r.title || node.title;
       }
+      S._editCellsNodeId = null;
     }
     if (Array.isArray(r.choices) && (mode === "branches" || !S.choices.some(c => c.from_node_id === node.id))) {
       const seen = new Set(existingChoices.map(normChoice));
@@ -769,33 +913,6 @@ async function uploadAsset(kind, file) {
   }
 }
 
-function insertTextAtCursor(snippet) {
-  const ta = document.getElementById("edText");
-  const node = S.nodes.find(n => n.id === S.editNodeId);
-  if (!ta || !node) return;
-  const prefix = ta.value && !ta.value.endsWith("\n") ? "\n\n" : "";
-  const full = `${prefix}${snippet}`;
-  const pos = ta.selectionStart ?? ta.value.length;
-  ta.value = ta.value.slice(0, pos) + full + ta.value.slice(pos);
-  node.body_text = ta.value;
-  ta.focus();
-}
-
-function insertEmotionTag(emotion) {
-  const emo = emotion === "custom"
-    ? normEmotion(prompt("Своя эмоция:", "neutral") || "neutral")
-    : normEmotion(emotion);
-  const charTag = assetMeta(document.getElementById("edChar")?.value)?.tag || "Персонаж";
-  insertTextAtCursor(`[${charTag} | ${emo}] `);
-}
-
-function insertBgTag() {
-  const bgTag = assetMeta(document.getElementById("edBg")?.value)?.tag || "";
-  const name = bgTag || (prompt("Название фона (как загружен):", "") || "").trim();
-  if (!name) return;
-  insertTextAtCursor(`[bg: ${name}] `);
-}
-
 async function deleteAsset(assetId) {
   if (!assetId) return toast("Сначала выбери картинку", "bad");
   if (!confirm("Удалить картинку из проекта?")) return;
@@ -812,9 +929,9 @@ async function saveNode() {
   if (!node) return;
   try {
     node.title = document.getElementById("edTitle").value;
-    node.body_text = document.getElementById("edText").value;
     node.bg_asset_id = document.getElementById("edBg").value || null;
     node.character_asset_id = document.getElementById("edChar").value || null;
+    syncCellsToNode(node);
     const nodeChoices = S.choices.filter(c => c.from_node_id === node.id);
     await apiReq("/api/nodes/save", { method: "POST", body: JSON.stringify({ node, choices: nodeChoices }) });
     toast("Сцена сохранена", "good");
@@ -826,9 +943,9 @@ async function saveAllGraph() {
   const activeNode = S.nodes.find(n => n.id === S.editNodeId);
   if (activeNode && document.getElementById("edTitle")) {
     activeNode.title = document.getElementById("edTitle").value;
-    activeNode.body_text = document.getElementById("edText").value;
     activeNode.bg_asset_id = document.getElementById("edBg").value || null;
     activeNode.character_asset_id = document.getElementById("edChar").value || null;
+    syncCellsToNode(activeNode);
   }
   try {
     toast("Сохраняю все сцены и ветки...");
@@ -846,7 +963,7 @@ function addNode() {
   if (!S.story) return;
   const id = "nd_" + Math.random().toString(36).slice(2, 10);
   S.nodes.push({ id, story_id: S.story.id, title: "Новая сцена", body_text: "", summary: "", state_changes_json: "{}", grant_items_json: "[]" });
-  S.editNodeId = id; render();
+  S.editNodeId = id; S._editCellsNodeId = null; render();
 }
 
 async function deleteNode(nodeId) {
@@ -856,7 +973,7 @@ async function deleteNode(nodeId) {
     await apiReq(`/api/nodes/${nodeId}`, { method: "DELETE" });
     S.nodes = S.nodes.filter(n => n.id !== nodeId);
     S.choices = S.choices.filter(c => c.from_node_id !== nodeId && c.to_node_id !== nodeId);
-    if (S.editNodeId === nodeId) S.editNodeId = S.nodes[0]?.id || null;
+    if (S.editNodeId === nodeId) { S.editNodeId = S.nodes[0]?.id || null; S._editCellsNodeId = null; }
     if (S.currentNodeId === nodeId) S.currentNodeId = S.nodes[0]?.id || null;
     render(); toast("Сцена удалена", "good");
   } catch (e) { toast(e.message, "bad"); }
@@ -915,6 +1032,91 @@ function renderGraphSVG() {
     return `<g class="${cls}" onclick="S.editNodeId='${n.id}';render()"><rect x="${p.x}" y="${p.y}" width="${w}" height="${h}" /><text x="${p.x + 10}" y="${p.y + 25}">${(n.title || "Сцена").slice(0, 14)}</text></g>`;
   }).join("");
   return `<div class="graph-box"><svg width="${svgW}" height="${svgH}">${lines}${rects}</svg></div>`;
+}
+
+function renderCellsEditor(node) {
+  const cells = ensureEditCells(node);
+  const bgsAll = S.assets.filter(a => a.kind === "bg");
+  const charsGrouped = groupCharactersByName();
+  const bgQ = S.bgSearch.trim().toLowerCase();
+  const charQ = S.charSearch.trim().toLowerCase();
+  const bgsFiltered = bgQ ? bgsAll.filter(a => (a.tag || "").toLowerCase().includes(bgQ)) : bgsAll;
+  const charsFiltered = charQ ? charsGrouped.filter(c => c.name.toLowerCase().includes(charQ)) : charsGrouped;
+
+  const filterBar = `
+    <div class="row" style="margin-bottom:10px">
+      <input placeholder="🔎 Поиск по фонам..." value="${S.bgSearch}" oninput="S.bgSearch=this.value;render()" style="flex:1;min-width:140px" />
+      <input placeholder="🔎 Поиск по персонажам..." value="${S.charSearch}" oninput="S.charSearch=this.value;render()" style="flex:1;min-width:140px" />
+    </div>
+  `;
+
+  const cardsHtml = cells.map((cell, idx) => {
+    const speakerOptions = [
+      `<option value="Мысли" ${cell.speaker === "Мысли" ? "selected" : ""}>Мысли</option>`,
+      `<option value="Рассказчик" ${cell.speaker === "Рассказчик" ? "selected" : ""}>Рассказчик</option>`,
+      ...charsGrouped.map(c => `<option value="${c.name}" ${cell.speaker.toLowerCase() === c.name.toLowerCase() ? "selected" : ""}>${c.name}</option>`),
+    ].join("");
+
+    const castHtml = (cell.cast || []).map((slot, cIdx) => {
+      const nameOpts = charsFiltered.some(c => c.name.toLowerCase() === (slot.name || "").toLowerCase())
+        ? charsFiltered
+        : [...charsFiltered, ...(slot.name ? [{ name: slot.name }] : [])];
+      return `
+        <div class="cast-slot">
+          <select onchange="ensureEditCells(S.nodes.find(n=>n.id==='${node.id}'))[${idx}].cast[${cIdx}].name=this.value;syncCellsToNode(S.nodes.find(n=>n.id==='${node.id}'));render()">
+            ${nameOpts.map(c => `<option value="${c.name}" ${c.name.toLowerCase() === (slot.name || "").toLowerCase() ? "selected" : ""}>${c.name}</option>`).join("")}
+          </select>
+          <select onchange="ensureEditCells(S.nodes.find(n=>n.id==='${node.id}'))[${idx}].cast[${cIdx}].emotion=this.value;syncCellsToNode(S.nodes.find(n=>n.id==='${node.id}'))">
+            ${EMOTIONS.filter(e => e.id !== "custom").map(e => `<option value="${e.id}" ${normEmotion(slot.emotion) === e.id ? "selected" : ""}>${e.label}</option>`).join("")}
+          </select>
+          <button class="btn danger sm" onclick="removeCastFromCell('${node.id}',${idx},${cIdx})">✕</button>
+        </div>
+      `;
+    }).join("");
+
+    return `
+      <div class="cell-card">
+        <div class="cell-head">
+          <strong>Ячейка #${idx + 1}</strong>
+          <div class="row" style="gap:4px">
+            <button class="btn sec sm" onclick="moveCell('${node.id}',${idx},-1)">↑</button>
+            <button class="btn sec sm" onclick="moveCell('${node.id}',${idx},1)">↓</button>
+            <button class="btn sec sm" onclick="addCell('${node.id}',${idx})">⧉</button>
+            <button class="btn danger sm" onclick="removeCell('${node.id}',${idx})">🗑</button>
+          </div>
+        </div>
+        <div class="row" style="margin-bottom:8px">
+          <select style="flex:1" onchange="ensureEditCells(S.nodes.find(n=>n.id==='${node.id}'))[${idx}].bgId=this.value;syncCellsToNode(S.nodes.find(n=>n.id==='${node.id}'))">
+            <option value="">Фон узла по умолчанию</option>
+            ${bgsFiltered.map(a => `<option value="${a.id}" ${cell.bgId === a.id ? "selected" : ""}>${a.tag}</option>`).join("")}
+          </select>
+          <select style="width:148px" onchange="const c=ensureEditCells(S.nodes.find(n=>n.id==='${node.id}'))[${idx}];c.speaker=this.value;syncCellsToNode(S.nodes.find(n=>n.id==='${node.id}'));render()">
+            ${speakerOptions}
+          </select>
+        </div>
+        <div style="margin-bottom:6px">
+          <div class="row" style="justify-content:space-between;margin-bottom:4px">
+            <span class="muted">Персонажи на экране (говорит: <strong>${cell.speaker}</strong>)</span>
+            <button class="btn sec sm" onclick="addCastToCell('${node.id}',${idx})">+ Перс</button>
+          </div>
+          ${castHtml || `<div class="muted" style="margin-bottom:4px">Без спрайтов (или нажми «+ Перс»).</div>`}
+        </div>
+        <textarea placeholder="Текст одного протапа..." oninput="ensureEditCells(S.nodes.find(n=>n.id==='${node.id}'))[${idx}].text=this.value;syncCellsToNode(S.nodes.find(n=>n.id==='${node.id}'))">${cell.text || ""}</textarea>
+      </div>
+    `;
+  }).join("");
+
+  return `
+    <div style="margin-top:10px">
+      <div class="row" style="justify-content:space-between;margin-bottom:8px">
+        <strong>Ячейки протапов (${cells.length})</strong>
+        <button class="btn sm" onclick="addCell('${node.id}')">+ Ячейка</button>
+      </div>
+      ${filterBar}
+      ${cardsHtml}
+      <button class="btn sec" style="width:100%" onclick="addCell('${node.id}')">+ Ячейка</button>
+    </div>
+  `;
 }
 
 function render() {
@@ -987,31 +1189,22 @@ function render() {
     const outs = S.choices.filter(c => c.from_node_id === node?.id);
     view.innerHTML = `${renderGraphSVG()}
       <div class="row" style="margin-bottom:8px">
-        <select onchange="S.editNodeId=this.value;render()">${S.nodes.map(n => `<option value="${n.id}" ${n.id===node?.id?"selected":""}>${n.title}</option>`).join("")}</select>
+        <select onchange="S.editNodeId=this.value;S._editCellsNodeId=null;render()">${S.nodes.map(n => `<option value="${n.id}" ${n.id===node?.id?"selected":""}>${n.title}</option>`).join("")}</select>
         <button class="btn sec sm" onclick="addNode()">+ Сцена</button>
         <button class="btn sm" onclick="saveAllGraph()">💾 Сохранить всё</button>
         <button class="btn danger sm" onclick="deleteNode('${node?.id}')">🗑 Сцена</button>
       </div>
       ${node ? `<div class="card">
         <div class="muted" style="margin-bottom:8px">${parentNode ? `Вход из: <strong>${parentNode.title}</strong>${incomingChoice?.label ? ` · «${incomingChoice.label}»` : ""}` : "Стартовая или несвязанная сцена"}</div>
-        <input id="edTitle" value="${node.title}" style="margin-bottom:8px" />
-        <div class="row" style="margin-bottom:8px">
-          <select id="insertEmo" style="width:162px" onchange="S.insertEmotion=this.value">
-            ${EMOTIONS.map(e => `<option value="${e.id}" ${S.insertEmotion===e.id?"selected":""}>${e.label}</option>`).join("")}
-          </select>
-          <button class="btn sec sm" onclick="insertEmotionTag(document.getElementById('insertEmo').value)">+ Перс</button>
-          <button class="btn sec sm" onclick="insertBgTag()">+ Фон</button>
-          <button class="btn sec sm" onclick="insertTextAtCursor('[clear] ')">+ Скрыть</button>
-        </div>
-        <textarea id="edText" placeholder="[bg: Гараж]\n\n[Макс | angry] По одному\n\n[Макс | angry + Шарль | neutral] Вдвоём в кадре\n\n[clear] Без спрайтов">${node.body_text || ""}</textarea>
-        <div class="row" style="margin-top:8px">
-          <select id="edBg"><option value="">Фон (нет)</option>${bgs.map(a=>`<option value="${a.id}" ${node.bg_asset_id===a.id?"selected":""}>${a.tag}</option>`).join("")}</select>
+        <input id="edTitle" value="${node.title}" oninput="S.nodes.find(n=>n.id==='${node.id}').title=this.value" style="margin-bottom:8px" />
+        <div class="row" style="margin-top:4px">
+          <select id="edBg" onchange="S.nodes.find(n=>n.id==='${node.id}').bg_asset_id=this.value||null"><option value="">Фон узла (нет)</option>${bgs.map(a=>`<option value="${a.id}" ${node.bg_asset_id===a.id?"selected":""}>${a.tag}</option>`).join("")}</select>
           <label class="btn sec sm">📁 Фон<input type="file" accept="image/*" hidden onchange="uploadAsset('bg',this.files[0])"></label>
           <button class="btn danger sm" onclick="deleteAsset(document.getElementById('edBg').value)">🗑</button>
         </div>
         <div class="row" style="margin-top:8px">
-          <select id="edChar">
-            <option value="">Персонаж (нет)</option>
+          <select id="edChar" onchange="S.nodes.find(n=>n.id==='${node.id}').character_asset_id=this.value||null">
+            <option value="">Персонаж по умолчанию (нет)</option>
             ${chars.map(a=>`<option value="${a.id}" ${node.character_asset_id===a.id?"selected":""}>${a.tag} [${normEmotion(a.emotion)}]</option>`).join("")}
           </select>
           <select id="upEmo" style="width:154px" onchange="S.uploadEmotion=this.value">
@@ -1020,7 +1213,8 @@ function render() {
           <label class="btn sec sm">📁 Спрайт<input type="file" accept="image/*" hidden onchange="uploadAsset('character',this.files[0])"></label>
           <button class="btn danger sm" onclick="deleteAsset(document.getElementById('edChar').value)">🗑</button>
         </div>
-        <div class="row" style="margin-top:10px">
+        ${renderCellsEditor(node)}
+        <div class="row" style="margin-top:12px">
           <button class="btn sm" onclick="aiFillNode('continue')">✨ Продолжить</button>
           <button class="btn sec sm" onclick="aiFillNode('expand')">✨ Дополнить</button>
           <button class="btn sec sm" onclick="aiFillNode('branches')">✨ Ветки</button>
@@ -1051,13 +1245,16 @@ function render() {
     const bgUrl = resolveBgUrl(node, current);
     if (bgUrl) { bgEl.style.backgroundImage = `url('${bgUrl}')`; bgEl.classList.add("on"); }
 
-    // По умолчанию solo (только говорящий или дефолт узла).
-    // Если в теге есть "+", показываем всех перечисленных вместе (первый подсвечен).
     let spritesHtml = "";
     if (!current.clearSprites) {
       const castList = (current.cast && current.cast.length)
-        ? current.cast
+        ? current.cast.map(actor => ({
+            ...actor,
+            active: actor.speaker.toLowerCase() === String(current.speaker || "").trim().toLowerCase(),
+          }))
         : [{ speaker: current.speaker, emotion: current.emotion, active: true }];
+      if (castList.every(a => !a.active) && castList.length) castList[0].active = true;
+
       const isMulti = castList.length > 1;
       const imgs = castList.map(actor => {
         const ast = resolveSpriteAsset(node, actor);
