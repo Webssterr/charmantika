@@ -76,9 +76,11 @@
       display: flex; justify-content: space-between; align-items: center; gap: 8px;
     }
     .vn-sprite-wrap {
-      position: absolute; left: 50%; bottom: 238px; transform: translateX(-50%);
-      width: min(94vw, 520px); height: 58%; pointer-events: none; z-index: 2;
+      position: absolute; left: 50%; bottom: clamp(92px, 15vh, 146px); transform: translateX(-50%);
+      width: min(94vw, 520px); height: 66%; pointer-events: none; z-index: 2;
       display: flex; align-items: flex-end; justify-content: center;
+      -webkit-mask-image: linear-gradient(180deg, #000 78%, rgba(0,0,0,.35) 93%, transparent 100%);
+      mask-image: linear-gradient(180deg, #000 78%, rgba(0,0,0,.35) 93%, transparent 100%);
     }
     .vn-sprite {
       max-height: 100%; max-width: 100%; object-fit: contain; object-position: bottom center;
@@ -379,6 +381,20 @@ function resolveSpriteAsset(node, line) {
     if (byEmoOnly) return byEmoOnly;
   }
   return assetMeta(node?.character_asset_id);
+}
+
+function groupCharactersByName() {
+  const map = new Map();
+  for (const a of S.assets.filter(x => x.kind === "character")) {
+    const rawName = (a.tag || a.character_name || "Персонаж").trim();
+    const key = rawName.toLowerCase();
+    if (!map.has(key)) map.set(key, { name: rawName, items: [] });
+    map.get(key).items.push(a);
+  }
+  return [...map.values()].map(g => {
+    const neutral = g.items.find(x => normEmotion(x.emotion) === "neutral") || g.items[0];
+    return { name: g.name, cover: neutral, count: g.items.length };
+  });
 }
 
 function saveHistoryLocal() {
@@ -729,6 +745,27 @@ async function saveNode() {
   } catch (e) { toast(e.message, "bad"); }
 }
 
+async function saveAllGraph() {
+  if (!S.story) return;
+  const activeNode = S.nodes.find(n => n.id === S.editNodeId);
+  if (activeNode && document.getElementById("edTitle")) {
+    activeNode.title = document.getElementById("edTitle").value;
+    activeNode.body_text = document.getElementById("edText").value;
+    activeNode.bg_asset_id = document.getElementById("edBg").value || null;
+    activeNode.character_asset_id = document.getElementById("edChar").value || null;
+  }
+  try {
+    toast("Сохраняю все сцены и ветки...");
+    const res = await apiReq("/api/stories/save-graph", {
+      method: "POST",
+      body: JSON.stringify({ story_id: S.story.id, nodes: S.nodes, choices: S.choices }),
+    });
+    toast(`Сохранено: ${res.nodes} сцен, ${res.choices} веток`, "good");
+  } catch (e) {
+    toast(e.message, "bad");
+  }
+}
+
 function addNode() {
   if (!S.story) return;
   const id = "nd_" + Math.random().toString(36).slice(2, 10);
@@ -838,10 +875,11 @@ function render() {
       <button class="cta-pink" onclick="setTab('play')">▶ Продолжить чтение</button>
     </div>` : "";
 
-    const castBlock = S.assets.filter(a => a.kind === "character").length ? `<div class="card">
+    const groupedChars = groupCharactersByName();
+    const castBlock = groupedChars.length ? `<div class="card">
       <div style="font-weight:800;margin-bottom:8px">Персонажи проекта</div>
-      <div class="cast-row">${S.assets.filter(a => a.kind === "character").map(c => `
-        <div class="cast-card"><img src="${c.url}" /><strong>${c.tag || "Персонаж"}</strong><span class="muted">${normEmotion(c.emotion)}</span></div>
+      <div class="cast-row">${groupedChars.map(g => `
+        <div class="cast-card"><img src="${g.cover.url}" /><strong>${g.name}</strong><span class="muted">${g.count > 1 ? g.count + " позы" : "нейтрально"}</span></div>
       `).join("")}</div>
     </div>` : "";
 
@@ -875,6 +913,7 @@ function render() {
       <div class="row" style="margin-bottom:8px">
         <select onchange="S.editNodeId=this.value;render()">${S.nodes.map(n => `<option value="${n.id}" ${n.id===node?.id?"selected":""}>${n.title}</option>`).join("")}</select>
         <button class="btn sec sm" onclick="addNode()">+ Сцена</button>
+        <button class="btn sm" onclick="saveAllGraph()">💾 Сохранить всё</button>
         <button class="btn danger sm" onclick="deleteNode('${node?.id}')">🗑 Сцена</button>
       </div>
       ${node ? `<div class="card">
@@ -938,7 +977,7 @@ function render() {
     if (bgUrl) { bgEl.style.backgroundImage = `url('${bgUrl}')`; bgEl.classList.add("on"); }
     const outs = S.choices.filter(c => c.from_node_id === node?.id);
 
-    view.innerHTML = `<div class="vn-stage" onclick="advanceMessage()">
+    view.innerHTML = `<div class="vn-stage" style="height:100%" onclick="advanceMessage()">
       <div class="vn-hud" onclick="event.stopPropagation()">
         <button class="pill" onclick="setTab('home')">‹ Выйти</button>
         <div class="row" style="gap:6px">
