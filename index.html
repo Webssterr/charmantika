@@ -167,6 +167,9 @@
     .cast-slot {
       display: grid; grid-template-columns: 1fr 140px auto; gap: 6px; align-items: center; margin-bottom: 6px;
     }
+    .choice-row {
+      display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-bottom: 8px;
+    }
     @keyframes fadeUp { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
     @keyframes popIn { from { opacity: 0; transform: translateY(14px) scale(.97); } to { opacity: 1; transform: translateY(0) scale(1); } }
     @keyframes spriteHit {
@@ -928,14 +931,21 @@ async function saveNode() {
   const node = S.nodes.find(n => n.id === S.editNodeId);
   if (!node) return;
   try {
-    node.title = document.getElementById("edTitle").value;
-    node.bg_asset_id = document.getElementById("edBg").value || null;
-    node.character_asset_id = document.getElementById("edChar").value || null;
+    const titleEl = document.getElementById("edTitle");
+    const bgEl = document.getElementById("edBg");
+    const charEl = document.getElementById("edChar");
+    if (titleEl) node.title = titleEl.value;
+    if (bgEl) node.bg_asset_id = bgEl.value || null;
+    if (charEl) node.character_asset_id = charEl.value || null;
     syncCellsToNode(node);
     const nodeChoices = S.choices.filter(c => c.from_node_id === node.id);
     await apiReq("/api/nodes/save", { method: "POST", body: JSON.stringify({ node, choices: nodeChoices }) });
-    toast("Сцена сохранена", "good");
+    toast("Сцена и развилки сохранены", "good");
   } catch (e) { toast(e.message, "bad"); }
+}
+
+async function saveChoicesOnly() {
+  await saveNode();
 }
 
 async function saveAllGraph() {
@@ -982,7 +992,15 @@ async function deleteNode(nodeId) {
 function addChoice() {
   const node = S.nodes.find(n => n.id === S.editNodeId);
   if (!node) return;
-  S.choices.push({ id: "ch_" + Math.random().toString(36).slice(2, 8), story_id: S.story.id, from_node_id: node.id, to_node_id: node.id, label: "Новый выбор", consume_item: 0 });
+  const defaultTarget = S.nodes.find(n => n.id !== node.id)?.id || node.id;
+  S.choices.push({ id: "ch_" + Math.random().toString(36).slice(2, 8), story_id: S.story.id, from_node_id: node.id, to_node_id: defaultTarget, label: "Новый выбор", consume_item: 0 });
+  render();
+}
+
+function updateChoiceTarget(choiceId, targetId) {
+  const ch = S.choices.find(c => c.id === choiceId);
+  if (!ch) return;
+  ch.to_node_id = targetId;
   render();
 }
 
@@ -1224,12 +1242,24 @@ function render() {
         ${S.lastProvider ? `<div class="muted" style="margin-top:6px">Провайдер: ${S.lastProvider} · Узлов: ${S.nodes.length}</div>` : ""}
       </div>
       <div class="card">
-        <div class="row" style="justify-content:space-between;margin-bottom:8px"><strong>Развилки</strong><button class="btn sec sm" onclick="addChoice()">+ Выбор</button></div>
-        ${outs.map(c => `<div class="row" style="margin-bottom:6px">
-          <input value="${c.label}" oninput="c.label=this.value" style="flex:1" />
-          <select onchange="c.to_node_id=this.value" style="width:128px">${S.nodes.map(n => `<option value="${n.id}" ${c.to_node_id===n.id?"selected":""}>→ ${n.title}</option>`).join("")}</select>
-          <button class="btn danger sm" onclick="deleteChoice('${c.id}')">✕</button>
-        </div>`).join("") || `<div class="muted">Пока нет выборов.</div>`}
+        <div class="row" style="justify-content:space-between;margin-bottom:8px">
+          <strong>Развилки</strong>
+          <div class="row" style="gap:6px">
+            <button class="btn sec sm" onclick="addChoice()">+ Выбор</button>
+            <button class="btn sm" onclick="saveChoicesOnly()">💾 Сохранить развилки</button>
+          </div>
+        </div>
+        ${outs.map(c => {
+          const targetTitle = S.nodes.find(n => n.id === c.to_node_id)?.title || "не выбрано";
+          return `<div class="choice-row">
+            <input value="${c.label}" oninput="c.label=this.value" style="flex:1;min-width:140px" />
+            <select onchange="updateChoiceTarget('${c.id}', this.value)" style="width:154px">
+              ${S.nodes.map(n => `<option value="${n.id}" ${c.to_node_id===n.id?"selected":""}>→ ${n.title}</option>`).join("")}
+            </select>
+            <button class="btn danger sm" onclick="deleteChoice('${c.id}')">✕</button>
+            <div class="muted" style="width:100%">Цель: <strong>${targetTitle}</strong></div>
+          </div>`;
+        }).join("") || `<div class="muted">Пока нет выборов.</div>`}
       </div>` : ""}`;
     return;
   }
