@@ -61,7 +61,7 @@
 
     .scene-bg {
       position: fixed; inset: 0; background-size: cover; background-position: center;
-      opacity: 0; transition: opacity .55s ease, transform 1.2s ease;
+      opacity: 0; transition: opacity .45s ease, transform 1.2s ease;
       transform: scale(1.04); pointer-events: none; z-index: 0;
     }
     .scene-bg.on { opacity: .92; transform: scale(1); }
@@ -76,20 +76,28 @@
       display: flex; justify-content: space-between; align-items: center; gap: 8px;
     }
     .vn-sprite-wrap {
-      position: absolute; left: 50%; bottom: clamp(92px, 15vh, 146px); transform: translateX(-50%);
-      width: min(94vw, 520px); height: 66%; pointer-events: none; z-index: 2;
+      position: absolute; left: 0; right: 0; bottom: clamp(92px, 15vh, 146px);
+      height: 66%; pointer-events: none; z-index: 2;
       display: flex; align-items: flex-end; justify-content: center;
       -webkit-mask-image: linear-gradient(180deg, #000 78%, rgba(0,0,0,.35) 93%, transparent 100%);
       mask-image: linear-gradient(180deg, #000 78%, rgba(0,0,0,.35) 93%, transparent 100%);
     }
     .vn-sprite {
-      max-height: 100%; max-width: 100%; object-fit: contain; object-position: bottom center;
-      filter: drop-shadow(0 16px 30px rgba(0,0,0,.85));
+      max-height: 100%; max-width: 92vw; object-fit: contain; object-position: bottom center;
+      filter: drop-shadow(0 16px 30px rgba(0,0,0,.85)) brightness(.62);
+      transform: scale(.94);
+      transition: transform .25s ease, filter .25s ease, opacity .25s ease;
       animation: popIn .32s cubic-bezier(.2,.9,.3,1) both;
     }
+    .vn-sprite.multi { max-width: 56vw; margin: 0 -22px; }
+    .vn-sprite.is-active {
+      filter: drop-shadow(0 16px 30px rgba(0,0,0,.85)) brightness(1);
+      transform: scale(1.03);
+      z-index: 3;
+    }
     .vn-sprite.anim-hit { animation: spriteHit .28s cubic-bezier(.2,.9,.3,1) both; }
-    .vn-sprite.anim-angry {
-      filter: drop-shadow(0 0 22px rgba(239,68,68,.42)) drop-shadow(0 18px 34px rgba(0,0,0,.8));
+    .vn-sprite.anim-angry.is-active {
+      filter: drop-shadow(0 0 22px rgba(239,68,68,.42)) drop-shadow(0 18px 34px rgba(0,0,0,.8)) brightness(1);
     }
     .vn-dialog-wrap {
       position: fixed; left: 0; right: 0; bottom: calc(58px + env(safe-area-inset-bottom));
@@ -260,7 +268,9 @@ const EMOTIONS = [
 
 const EMO_ALIASES = {
   neutral: "neutral", нейтрально: "neutral", спокойно: "neutral", база: "neutral",
+  сосредоточенный: "neutral", собранный: "neutral", фокус: "neutral",
   angry: "angry", злой: "angry", злая: "angry", ярость: "angry",
+  напряжение: "angry", напряжённый: "angry", напряженный: "angry", нервный: "angry",
   hit: "hit", удар: "hit", атака: "hit", action: "hit",
   smirk: "smirk", ухмылка: "smirk", насмешка: "smirk",
   sad: "sad", грусть: "sad", боль: "sad", грустный: "sad",
@@ -342,28 +352,83 @@ function setTab(tab) {
 const assetUrl = (id) => S.assets.find(a => a.id === id)?.url || "";
 const assetMeta = (id) => S.assets.find(a => a.id === id) || null;
 
+// Парсит одну запись персонажа "Имя | эмоция"
+function parseActorToken(rawToken, fallbackName) {
+  const parts = String(rawToken || "").split(/[|@]/).map(s => s.trim()).filter(Boolean);
+  return {
+    speaker: parts[0] || fallbackName,
+    emotion: parts[1] ? normEmotion(parts[1]) : "",
+  };
+}
+
+// Поддержка:
+//   [bg: Боксы] / [Фон: Гараж] — смена фона с текущей реплики
+//   [Имя | эмоция] — один персонаж
+//   [Имя1 | emo + Имя2 | emo] — несколько персонажей одновременно (первый = говорящий)
+//   [clear] / [Никто] — убрать спрайт с экрана
 function splitLines(node) {
   const raw = String(node?.body_text || "").trim();
-  if (!raw) return [{ speaker: node?.title || "Рассказчик", emotion: "", text: "Пустая сцена." }];
+  if (!raw) return [{ speaker: node?.title || "Рассказчик", emotion: "", text: "Пустая сцена.", cast: [], bgTag: "", clearSprites: false }];
   const chunks = raw.includes("|||") ? raw.split("|||") : raw.split(/\n{2,}/);
+  const fallbackName = assetMeta(node?.character_asset_id)?.tag || node?.title || "Рассказчик";
+  let activeBgTag = "";
+
   return chunks.map(c => c.trim()).filter(Boolean).map(part => {
-    const m = part.match(/^\[([^\]]+)\]\s*([\s\S]*)$/);
-    const fallbackName = assetMeta(node?.character_asset_id)?.tag || node?.title || "Рассказчик";
-    if (!m) return { speaker: fallbackName, emotion: "", text: part };
+    let text = part;
+    let bgTag = "";
+    let clearSprites = false;
+
+    // Вытаскиваем ведущие [bg: ...] / [фон: ...] теги
+    while (true) {
+      const bm = text.match(/^\[(bg|фон)\s*:\s*([^\]]+)\]\s*/i);
+      if (!bm) break;
+      bgTag = bm[2].trim();
+      activeBgTag = bgTag;
+      text = text.slice(bm[0].length);
+    }
+
+    const m = text.match(/^\[([^\]]+)\]\s*([\s\S]*)$/);
+    if (!m) {
+      return { speaker: fallbackName, emotion: "", text: text.trim(), cast: [], bgTag: activeBgTag, clearSprites };
+    }
+
     const meta = m[1].trim();
-    const parts = meta.split(/[|@]/).map(s => s.trim()).filter(Boolean);
+    const body = m[2].trim();
+
+    if (/^(clear|никто|пусто)$/i.test(meta)) {
+      return { speaker: "Рассказчик", emotion: "", text: body, cast: [], bgTag: activeBgTag, clearSprites: true };
+    }
+
+    const rawActors = meta.split("+").map(s => s.trim()).filter(Boolean);
+    const cast = rawActors.map((tok, i) => ({
+      ...parseActorToken(tok, fallbackName),
+      active: i === 0,
+    }));
+
     return {
-      speaker: parts[0] || fallbackName,
-      emotion: parts[1] ? normEmotion(parts[1]) : "",
-      text: m[2].trim(),
+      speaker: cast[0]?.speaker || fallbackName,
+      emotion: cast[0]?.emotion || "",
+      text: body,
+      cast,
+      bgTag: activeBgTag,
+      clearSprites,
     };
   });
 }
 
-function resolveSpriteAsset(node, line) {
+function resolveBgUrl(node, line) {
+  const tag = String(line?.bgTag || "").trim().toLowerCase();
+  if (tag) {
+    const found = S.assets.find(a => a.kind === "bg" && String(a.tag || "").trim().toLowerCase() === tag);
+    if (found?.url) return found.url;
+  }
+  return assetUrl(node?.bg_asset_id);
+}
+
+function resolveSpriteAsset(node, actor) {
   const chars = S.assets.filter(a => a.kind === "character");
-  const speakerNorm = String(line?.speaker || "").trim().toLowerCase();
-  const emoNorm = line?.emotion ? normEmotion(line.emotion) : "";
+  const speakerNorm = String(actor?.speaker || "").trim().toLowerCase();
+  const emoNorm = actor?.emotion ? normEmotion(actor.emotion) : "";
 
   const bySpeaker = speakerNorm
     ? chars.filter(a => String(a.tag || a.character_name || "").trim().toLowerCase() === speakerNorm)
@@ -704,20 +769,31 @@ async function uploadAsset(kind, file) {
   }
 }
 
-function insertEmotionTag(emotion) {
+function insertTextAtCursor(snippet) {
   const ta = document.getElementById("edText");
   const node = S.nodes.find(n => n.id === S.editNodeId);
   if (!ta || !node) return;
+  const prefix = ta.value && !ta.value.endsWith("\n") ? "\n\n" : "";
+  const full = `${prefix}${snippet}`;
+  const pos = ta.selectionStart ?? ta.value.length;
+  ta.value = ta.value.slice(0, pos) + full + ta.value.slice(pos);
+  node.body_text = ta.value;
+  ta.focus();
+}
+
+function insertEmotionTag(emotion) {
   const emo = emotion === "custom"
     ? normEmotion(prompt("Своя эмоция:", "neutral") || "neutral")
     : normEmotion(emotion);
-  const charTag = assetMeta(document.getElementById("edChar")?.value || node.character_asset_id)?.tag || "Персонаж";
-  const prefix = ta.value && !ta.value.endsWith("\n") ? "\n\n" : "";
-  const snippet = `${prefix}[${charTag} | ${emo}] `;
-  const pos = ta.selectionStart ?? ta.value.length;
-  ta.value = ta.value.slice(0, pos) + snippet + ta.value.slice(pos);
-  node.body_text = ta.value;
-  ta.focus();
+  const charTag = assetMeta(document.getElementById("edChar")?.value)?.tag || "Персонаж";
+  insertTextAtCursor(`[${charTag} | ${emo}] `);
+}
+
+function insertBgTag() {
+  const bgTag = assetMeta(document.getElementById("edBg")?.value)?.tag || "";
+  const name = bgTag || (prompt("Название фона (как загружен):", "") || "").trim();
+  if (!name) return;
+  insertTextAtCursor(`[bg: ${name}] `);
 }
 
 async function deleteAsset(assetId) {
@@ -920,12 +996,14 @@ function render() {
         <div class="muted" style="margin-bottom:8px">${parentNode ? `Вход из: <strong>${parentNode.title}</strong>${incomingChoice?.label ? ` · «${incomingChoice.label}»` : ""}` : "Стартовая или несвязанная сцена"}</div>
         <input id="edTitle" value="${node.title}" style="margin-bottom:8px" />
         <div class="row" style="margin-bottom:8px">
-          <select id="insertEmo" style="width:170px" onchange="S.insertEmotion=this.value">
+          <select id="insertEmo" style="width:162px" onchange="S.insertEmotion=this.value">
             ${EMOTIONS.map(e => `<option value="${e.id}" ${S.insertEmotion===e.id?"selected":""}>${e.label}</option>`).join("")}
           </select>
-          <button class="btn sec sm" onclick="insertEmotionTag(document.getElementById('insertEmo').value)">+ Тег в реплику</button>
+          <button class="btn sec sm" onclick="insertEmotionTag(document.getElementById('insertEmo').value)">+ Перс</button>
+          <button class="btn sec sm" onclick="insertBgTag()">+ Фон</button>
+          <button class="btn sec sm" onclick="insertTextAtCursor('[clear] ')">+ Скрыть</button>
         </div>
-        <textarea id="edText" placeholder="[Мысли] Внутренний монолог\n\n[Артур | angry] Диалог персонажа">${node.body_text || ""}</textarea>
+        <textarea id="edText" placeholder="[bg: Гараж]\n\n[Макс | angry] По одному\n\n[Макс | angry + Шарль | neutral] Вдвоём в кадре\n\n[clear] Без спрайтов">${node.body_text || ""}</textarea>
         <div class="row" style="margin-top:8px">
           <select id="edBg"><option value="">Фон (нет)</option>${bgs.map(a=>`<option value="${a.id}" ${node.bg_asset_id===a.id?"selected":""}>${a.tag}</option>`).join("")}</select>
           <label class="btn sec sm">📁 Фон<input type="file" accept="image/*" hidden onchange="uploadAsset('bg',this.files[0])"></label>
@@ -967,14 +1045,31 @@ function render() {
     const node = S.nodes.find(n => n.id === S.currentNodeId) || S.nodes[0];
     const lines = splitLines(node);
     if (S.msgIndex >= lines.length) S.msgIndex = lines.length - 1;
-    const current = lines[S.msgIndex] || { speaker: node?.title || "Сцена", emotion: "", text: "" };
+    const current = lines[S.msgIndex] || { speaker: node?.title || "Сцена", emotion: "", text: "", cast: [], bgTag: "", clearSprites: false };
     const isThought = /мысл/i.test(current.speaker || "");
     const isLastMsg = S.msgIndex >= lines.length - 1;
-    const bgUrl = assetUrl(node?.bg_asset_id);
-    const spriteAsset = resolveSpriteAsset(node, current);
-    const charUrl = spriteAsset?.url || "";
-    const spriteAnimClass = current.emotion === "hit" ? "anim-hit" : current.emotion === "angry" ? "anim-angry" : "";
+    const bgUrl = resolveBgUrl(node, current);
     if (bgUrl) { bgEl.style.backgroundImage = `url('${bgUrl}')`; bgEl.classList.add("on"); }
+
+    // По умолчанию solo (только говорящий или дефолт узла).
+    // Если в теге есть "+", показываем всех перечисленных вместе (первый подсвечен).
+    let spritesHtml = "";
+    if (!current.clearSprites) {
+      const castList = (current.cast && current.cast.length)
+        ? current.cast
+        : [{ speaker: current.speaker, emotion: current.emotion, active: true }];
+      const isMulti = castList.length > 1;
+      const imgs = castList.map(actor => {
+        const ast = resolveSpriteAsset(node, actor);
+        if (!ast?.url) return "";
+        const anim = actor.active && actor.emotion === "hit"
+          ? "anim-hit"
+          : actor.active && actor.emotion === "angry" ? "anim-angry" : "";
+        return `<img class="vn-sprite ${isMulti ? "multi" : ""} ${actor.active ? "is-active" : ""} ${anim}" src="${ast.url}" />`;
+      }).filter(Boolean).join("");
+      if (imgs) spritesHtml = `<div class="vn-sprite-wrap">${imgs}</div>`;
+    }
+
     const outs = S.choices.filter(c => c.from_node_id === node?.id);
 
     view.innerHTML = `<div class="vn-stage" style="height:100%" onclick="advanceMessage()">
@@ -986,7 +1081,7 @@ function render() {
           <button class="pill" onclick="resetPlaySave()">↺</button>
         </div>
       </div>
-      ${charUrl ? `<div class="vn-sprite-wrap"><img key="${spriteAsset.id}_${S.msgIndex}" class="vn-sprite ${spriteAnimClass}" src="${charUrl}" /></div>` : ""}
+      ${spritesHtml}
       <div class="vn-dialog-wrap">
         <div class="vn-nameplate ${isThought ? "is-thought" : ""}">${current.speaker}${current.emotion ? " · " + current.emotion : ""} · ${S.msgIndex + 1}/${lines.length}</div>
         <div class="vn-box" onclick="event.stopPropagation()">
